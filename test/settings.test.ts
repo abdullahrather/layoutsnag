@@ -3,12 +3,13 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import type { Browser } from 'playwright-core';
-import { checkPage, openBrowser, type BrowserName } from '../src/browser.ts';
+import { checkPage, findLostInDark, openBrowser, type BrowserName } from '../src/browser.ts';
 
 const darkPage = '@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }';
 const pages: Record<string, string> = {
   '/heading': `<style>${darkPage}</style><h1 style="color:#111">Our prices</h1><p>Easy to read</p>`,
   '/card': '<style>:root { color-scheme: light dark }</style><p style="background:#fff">Text in a white card</p>',
+  '/loads-again': `<style>${darkPage}</style><h1 style="color:#111">Our prices</h1><script>matchMedia('(prefers-color-scheme: dark)').onchange = () => location.reload()</script>`,
   '/both': `<style>${darkPage}</style><h1>Our prices</h1>`,
   '/light-only': '<h1>Our prices</h1>',
   // The styles alone say that this is light on light.
@@ -74,11 +75,39 @@ describe('with settings', { concurrency: 4 }, () => {
   test('finds text that is lost in dark mode', async () => {
     assert.deepEqual(await kindsAt('/heading'), ['lost-in-dark: Our prices']);
     assert.deepEqual(await kindsAt('/card'), ['lost-in-dark: Text in a white card']);
+    assert.deepEqual(await kindsAt('/loads-again'), ['lost-in-dark: Our prices']);
   });
 
   for (const path of ['/both', '/light-only', '/painted-behind', '/while-loading', '/hidden']) {
     test(`leaves ${path} alone in dark mode`, async () => assert.deepEqual(await kindsAt(path), []));
   }
+
+  test('goes on when a page loads itself again because the device turned dark', async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/heading`;
+      await page.goto(url);
+      const { evaluate, emulateMedia } = page;
+      let clash = false;
+      let clashed = false;
+      page.emulateMedia = async (media) => {
+        await emulateMedia.call(page, media);
+        clash = media?.colorScheme === 'dark' && !clashed;
+      };
+      page.evaluate = (async (...args: Parameters<typeof evaluate>) => {
+        if (clash) {
+          clash = false;
+          clashed = true;
+          throw new Error('page.evaluate: Execution context was destroyed, most likely because of a navigation');
+        }
+        return evaluate.apply(page, args);
+      }) as typeof evaluate;
+      assert.deepEqual((await findLostInDark(page, url, 1280)).map((f) => f.text), ['Our prices']);
+    } finally {
+      await context.close();
+    }
+  });
 
   test('finds what breaks with larger text', { skip: process.env.BROWSER === 'webkit' }, async () => {
     assert.deepEqual(await kindsAt('/button'), []);
