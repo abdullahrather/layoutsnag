@@ -321,7 +321,7 @@ export async function open(page: Page, url: string) {
   const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   refuseErrorPage(response);
   // One file that never arrives, often an advert, must not keep the whole page from being checked.
-  await page.waitForLoadState('load', { timeout: 10_000 }).catch(() =>
+  await page.waitForLoadState('load', { timeout: 20_000 }).catch(() =>
     page.evaluate(() => {
       for (const image of document.images) if (!image.complete) image.setAttribute('data-layoutsnag-unfinished', image.src);
       stop();
@@ -343,6 +343,12 @@ export async function open(page: Page, url: string) {
       scrollTo({ top: y, behavior: 'instant' });
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
+    // Without its pictures, a page can look broken that isn't.
+    const isOnItsWay = (image: HTMLImageElement) => {
+      const box = image.getBoundingClientRect();
+      return !image.complete && image.checkVisibility() && box.left < innerWidth && box.right > 0 && box.top + scrollY < 15_000;
+    };
+    for (let i = 0; i < 50 && [...document.images].some(isOnItsWay); i++) await new Promise((resolve) => setTimeout(resolve, 100));
     scrollTo({ top: 0, behavior: 'instant' });
   });
   await page.waitForTimeout(500);

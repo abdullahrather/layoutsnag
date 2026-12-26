@@ -25,6 +25,7 @@ const pages: Record<string, string> = {
   '/en': `<html lang="en"><title>English</title><link rel="alternate" hreflang="de-DE" href="/de"><link rel="alternate" hreflang="fr" href="file:///etc/passwd"><p>Hello</p>`,
   '/slow': `<title>Slow</title><style>@font-face{font-family:Late;src:url(/never.woff2)}</style><img src="/never.png" alt="A picture" width="200" height="100">
     <div style="width:50px;overflow-wrap:anywhere;font-family:Late">Accepted</div>`,
+  '/late': '<title>Late</title><div style="height:9000px"></div><figure style="display:table;width:1px"><img loading="lazy" src="/late.svg" alt=""><figcaption style="overflow-wrap:anywhere">Accepted</figcaption></figure>',
   '/fixed': 'FIXED<title>Fixed</title><div style="width:1000px">As wide as a small computer</div>',
   '/de': '<html lang="de"><title>Deutsch</title><p>Hallo</p>',
 };
@@ -36,6 +37,11 @@ before(async () => {
   server = createServer((request, response) => {
     const page = pages[request.url!];
     if (request.url!.startsWith('/never')) return;
+    if (request.url === '/late.svg') {
+      response.writeHead(200, { 'content-type': 'image/svg+xml' });
+      setTimeout(() => response.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"/>'), 2000);
+      return;
+    }
     if (request.url === '/account') {
       const signedIn = /visitor=1/.test(request.headers.cookie ?? '');
       response.end(`<!doctype html><title>${signedIn ? 'Your account' : 'Sign in'}</title><p>Hello</p>`);
@@ -103,6 +109,11 @@ describe('the command', { concurrency: 3 }, () => {
     assert.equal(code, 1, text);
     assert.match(text, /Word broken in the middle/);
     assert.doesNotMatch(text, /[Pp]icture/);
+  });
+
+  test('waits for pictures that only load when they come into view', async () => {
+    const { code, text } = await run(`${base}/late`, '--widths', '360', '--out', join(out, 'late'));
+    assert.equal(code, 0, text);
   });
 
   test('shows a page that asks for a fixed width the way phones and tablets do', async () => {
