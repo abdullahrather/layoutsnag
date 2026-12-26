@@ -66,6 +66,11 @@ test('ends with 0 for a page without problems', async () => {
   assert.match(text, /Nothing found\./);
 });
 
+test('says in the report which text size was used', async () => {
+  await run(`${base}/good`, '--widths', '800', '--text-size', '200', '--out', join(out, 'large'));
+  assert.match(await readFile(join(out, 'large', 'index.html'), 'utf8'), /1 page at 800 px with text at 200 %/);
+});
+
 test('ends with 1 and writes a report with pictures', async () => {
   const { code, text } = await run(`${base}/bad`, '--widths', '360,1280', '--out', join(out, 'bad'));
   assert.equal(code, 1, text);
@@ -161,6 +166,7 @@ test('explains wrong input', async () => {
     [['example.com', '--widths', '12'], /Not a list of widths/],
     [['example.com', '--languages', 'german!'], /Not a list of languages/],
     [['example.com', '--limit', '0'], /Not a number of pages/],
+    [['example.com', '--text-size', 'big'], /Not a text size/],
     [['example.com', '--wat'], /--wat/],
   ] as [string[], RegExp][]) {
     const { code, text } = await run(...args);

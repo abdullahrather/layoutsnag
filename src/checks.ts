@@ -7,7 +7,8 @@ export type Kind =
   | 'covered-control'
   | 'control-off-screen'
   | 'distorted-picture'
-  | 'missing-picture';
+  | 'missing-picture'
+  | 'lost-in-dark';
 
 export interface Problem {
   kind: Kind;

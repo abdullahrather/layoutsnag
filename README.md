@@ -47,6 +47,7 @@ The terminal output is a real result from December 2026; the shop in the picture
 | Button or link off the screen | The menu button is past the edge, where nobody can scroll to |
 | Picture is distorted | A logo is squeezed to fit its place |
 | Picture is missing | The file is gone, or isn't a picture |
+| Text is lost in dark mode | The page turns dark with the device, but a heading stays black |
 
 It leaves alone what is done on purpose: ellipses, sliders, boxes that scroll, hyphenated words, and text for screen readers only.
 
@@ -59,6 +60,7 @@ npx layoutsnag example.com --site                   # the pages in the site's si
 npx layoutsnag example.com/docs --site              # only those below /docs
 npx layoutsnag example.com --languages de,fr        # the German and French versions
 npx layoutsnag localhost:3000 --widths 320,1920     # your own widths
+npx layoutsnag example.com --text-size 200          # for visitors who read with larger text
 ```
 
 | Option | Default | |
@@ -68,6 +70,7 @@ npx layoutsnag localhost:3000 --widths 320,1920     # your own widths
 | `--languages` | | Follows the page's own links to its translations (`hreflang`), or else asks for the language as a browser does |
 | `--compare` | | Another address of the same site. Problems that the same page has there too are left out |
 | `--widths` | `360,768,1280` | Screen widths in pixels |
+| `--text-size` | `100` | The visitor's text size in percent, as set in their browser. Many people have it larger, and pages that follow it often break. Text sized in pixels doesn't change |
 | `--out` | `layoutsnag-report` | Folder for the report, one HTML file with everything in it |
 
 It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI.
@@ -93,7 +96,7 @@ jobs:
           languages: de,fr
 ```
 
-It takes the same options as the command: `site`, `limit`, `languages`, `widths` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
+It takes the same options as the command: `site`, `limit`, `languages`, `widths`, `text-size` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
 
 You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. To keep layoutsnag in a project, run `npm install --save-dev layoutsnag`.
 
@@ -122,6 +125,7 @@ The same pages as they are gave 18 findings, which I looked at one by one: 17 ar
 - It checks a page as it is right after loading: no menus opened, nobody signed in.
 - Some sites show a check for robots instead of the page. layoutsnag says so where it recognises it; the page's title in the output shows what was really checked.
 - It found [95 % of the mistakes planted in real websites](#how-well-it-works). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
+- Text lost in dark mode isn't part of the numbers above. On 88 real pages it raised no false alarm, and found nothing either.
 - Broken words are found in Latin, Cyrillic, Greek, Hebrew and Arabic script, not in scripts that may break anywhere, such as Chinese, or that write words without spaces, such as Thai.
 
 ## Development
