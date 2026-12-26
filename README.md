@@ -15,7 +15,7 @@ Finds broken layouts on any website with one command. It opens a page at phone, 
 npx layoutsnag example.com
 ```
 
-**[Documentation, with a page you can break yourself](https://abdullahrather.com/layoutsnag/)**
+**[Documentation, with a page you can break yourself](https://layoutsnag.abdullahrather.com/)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/report-dark.png">
