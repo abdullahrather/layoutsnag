@@ -26,9 +26,16 @@ inputs:
     description: The visitor's text size in percent, such as 200.
   browser:
     description: chromium, firefox or webkit (the engine of Safari). The last two are installed first.
+  comment:
+    description: Set to true to comment on the pull request. The job needs the permission pull-requests write.
   report-name:
     description: The name of the report among the artifacts of the run.
     default: layoutsnag-report
+
+outputs:
+  results:
+    description: The path of results.json, the results as data.
+    value: ${{ steps.check.outputs.results }}
 
 runs:
   using: composite
@@ -60,6 +67,7 @@ runs:
       run: npx playwright-core install --with-deps "$BROWSER"
 
     - name: Check the layout
+      id: check
       shell: bash
       env:
         URLS: ${{ inputs.urls }}
@@ -72,10 +80,11 @@ runs:
         SESSION: ${{ inputs.session }}
         MENUS: ${{ inputs.menus }}
         TEXT_SIZE: ${{ inputs.text-size }}
-        OUT: ${{ runner.temp }}/layoutsnag-report
+        NAME: ${{ inputs.report-name }}
         CLI: ${{ github.action_path }}/src/cli.ts
       run: |
-        options=(--out "$OUT")
+        out=$(mktemp -d "$RUNNER_TEMP/layoutsnag-XXXXXX")
+        options=(--out "$out")
         if [ "$SITE" = true ]; then options+=(--site); fi
         if [ "$MENUS" = true ]; then options+=(--menus); fi
         for name in limit:LIMIT widths:WIDTHS languages:LANGUAGES compare:COMPARE session:SESSION text-size:TEXT_SIZE browser:BROWSER; do
@@ -86,6 +95,13 @@ runs:
         code=0
         node "$CLI" "${options[@]}" -- "${urls[@]}" > "$RUNNER_TEMP/layoutsnag.txt" 2>&1 || code=$?
         cat "$RUNNER_TEMP/layoutsnag.txt"
+        # The file gives the report its name.
+        name="${NAME//[^A-Za-z0-9._-]/-}"
+        if [ -f "$out/index.html" ]; then
+          mv "$out/index.html" "$out/$name.html"
+          echo "report=$out/$name.html" >> "$GITHUB_OUTPUT"
+          echo "results=$out/results.json" >> "$GITHUB_OUTPUT"
+        fi
         {
           echo '### layoutsnag'
           echo '<pre>'
@@ -94,10 +110,34 @@ runs:
         } >> "$GITHUB_STEP_SUMMARY"
         exit "$code"
 
+    # Unpacked, so that the browser can open it from the run or from the comment.
     - name: Keep the report
-      if: always()
+      id: report
+      if: always() && steps.check.outputs.report
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ inputs.report-name }}
-        path: ${{ runner.temp }}/layoutsnag-report
-        if-no-files-found: ignore
+        path: ${{ steps.check.outputs.report }}
+        archive: false
+
+    - name: Comment on the pull request
+      if: always() && inputs.comment == 'true' && github.event.pull_request && steps.report.outputs.artifact-url
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+        NAME: ${{ inputs.report-name }}
+        REPORT: ${{ steps.report.outputs.artifact-url }}
+        RESULTS: ${{ steps.check.outputs.results }}
+        SCRIPT: ${{ github.action_path }}/src/comment.ts
+      run: |
+        mark="<!-- layoutsnag: ${NAME//-->/} -->"
+        body=$(node "$SCRIPT" "$RESULTS" "$REPORT")
+        # One comment for all pushes: it is written once and then kept up to date.
+        old=$(MARK="$mark" gh api "$COMMENTS" --paginate --jq '.[] | select(.user.type == "Bot" and (.body | startswith(env.MARK))) | .id' | head -n 1) || true
+        if [ -z "$body" ] && [ -z "$old" ]; then exit 0; fi
+        body="$mark"$'\n'"${body:-**layoutsnag** found nothing any more. [See the report]($REPORT)}"
+        if [ -n "$old" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$old" -f body="$body" --silent
+        else
+          gh api "$COMMENTS" -f body="$body" --silent
+        fi || echo "::warning::layoutsnag could not comment. The job needs the permission \"pull-requests: write\", which pull requests from forks don't get."
