@@ -358,7 +358,8 @@ export function findProblems(): Problem[] {
       const area = visiblePart(element, rect);
       if (isInRow(upwards(element), rect, { left: 0, right: screenWidth })) continue;
       if (!area || area.right - area.left < rect.width * 0.8 || area.bottom - area.top < rect.height * 0.8 || area.left < 0 || area.right > screenWidth) continue;
-      if (!pinned) scrollTo({ top: area.top - innerHeight / 2, behavior: 'instant' });
+      // An open menu may close when the page moves.
+      if (!pinned && area.bottom > innerHeight) scrollTo({ top: area.top - innerHeight / 2, behavior: 'instant' });
       const moved = pinned ? 0 : scrollY;
       const across = [0.2, 0.5, 0.8].map((part) => {
         const x = area.left + (area.right - area.left) * part;
@@ -370,7 +371,8 @@ export function findProblems(): Problem[] {
         if (!e || element.contains(e) || e.contains(element) || e.shadowRoot) return false;
         // Banners and dialogs cover the page on purpose. Labels, and what belongs to the same link, pass the click on.
         const over = pinnedBy(e);
-        if ((over && over !== pinned) || e.closest('dialog, [role=dialog], [aria-modal=true]')) return false;
+        const dialog = e.closest('dialog, [role=dialog], [aria-modal=true]');
+        if ((over && over !== pinned) || (dialog && !dialog.contains(element))) return false;
         const label = e.closest('label');
         if (label && (label.control === element || label.contains(element))) return false;
         // A card often has a second link to the same page, which is the one to click.
