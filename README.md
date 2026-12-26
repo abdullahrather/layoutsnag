@@ -121,7 +121,7 @@ It checks the page as it is at that moment, at the size it has. Exceptions go in
 
 ## In pull requests
 
-The action checks the preview of a pull request and compares it with the site as it is now, so it fails only for problems that are new. The report with the pictures is kept with the run.
+The action checks the preview of a pull request and compares it with the site as it is now, so it fails only for problems that are new. The report with the pictures is kept with the run, and a comment lists what was found and links to it.
 
 ```yaml
 name: Layout
@@ -129,6 +129,9 @@ on: pull_request
 jobs:
   layout:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # for the comment
     steps:
       # … start your site here, or wait for its preview
       - uses: abdullahrather/layoutsnag@v0
@@ -136,9 +139,10 @@ jobs:
           urls: localhost:3000
           compare: https://example.com
           languages: de,fr
+          comment: true
 ```
 
-It reads `layoutsnag.json` in your repository, and takes the same options as the command: `site`, `limit`, `languages`, `widths`, `session`, `menus`, `text-size`, `browser` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
+It reads `layoutsnag.json` in your repository, and takes the same options as the command: `site`, `limit`, `languages`, `widths`, `session`, `menus`, `text-size`, `browser` and `compare`. The comment is written once and then kept up to date. To be told without the run failing, add `continue-on-error: true` to the step.
 
 You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. To keep layoutsnag in a project, run `npm install --save-dev layoutsnag`.
 
