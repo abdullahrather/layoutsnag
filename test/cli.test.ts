@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,11 @@ let out: string;
 before(async () => {
   server = createServer((request, response) => {
     const page = pages[request.url!];
+    if (request.url === '/account') {
+      const signedIn = /visitor=1/.test(request.headers.cookie ?? '');
+      response.end(`<!doctype html><title>${signedIn ? 'Your account' : 'Sign in'}</title><p>Hello</p>`);
+      return;
+    }
     if (request.url === '/follows') {
       const language = request.headers['accept-language']!.slice(0, 2);
       response.end(`<!doctype html><html lang="${language === 'it' ? 'it' : 'en'}"><title>In ${language}</title>`);
@@ -159,6 +164,22 @@ test('stays on the preview when its links lead to the live site', async () => {
   assert.deepEqual(pages, [`http://${base}/shop/b`]);
 });
 
+test('checks a page as somebody who is signed in', async () => {
+  const file = join(out, 'session.json');
+  const cookie = { name: 'visitor', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' };
+  await writeFile(file, JSON.stringify({ cookies: [cookie], origins: [] }));
+  const { code, text } = await run(`${base}/account`, '--session', file, '--widths', '800', '--out', join(out, 'account'));
+  assert.equal(code, 0, text);
+  assert.match(text, /Your account/);
+  assert.match((await run(`${base}/account`, '--widths', '800', '--out', join(out, 'account'))).text, /Sign in/);
+
+  await writeFile(file, 'visitor=1');
+  const wrong = await run(`${base}/account`, '--session', file);
+  assert.equal(wrong.code, 2);
+  assert.match(wrong.text, /Not a session/);
+  assert.doesNotMatch(wrong.text, /visitor=1/);
+});
+
 test('explains wrong input', async () => {
   for (const [args, message] of [
     [[], /Which page\?/],
@@ -167,6 +188,7 @@ test('explains wrong input', async () => {
     [['example.com', '--languages', 'german!'], /Not a list of languages/],
     [['example.com', '--limit', '0'], /Not a number of pages/],
     [['example.com', '--text-size', 'big'], /Not a text size/],
+    [['example.com', '--login'], /needs a terminal/],
     [['example.com', '--browser', 'lynx'], /Not one of chromium, firefox, webkit/],
     [['example.com', '--browser', 'webkit', '--text-size', '200'], /can only be set in/],
     [['example.com', '--wat'], /--wat/],

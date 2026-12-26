@@ -1,6 +1,7 @@
 import { chromium, firefox, webkit, type Browser, type Page, type Response } from 'playwright-core';
 import { findProblems, type Kind } from './checks.ts';
 import { readColours } from './dark.ts';
+import type { Session } from './login.ts';
 import { findOpeners, onlyNew, rememberWhatIsShown, waitUntilStill } from './menus.ts';
 
 export interface Finding {
@@ -37,7 +38,7 @@ export const browserNames = Object.keys(browsers) as BrowserName[];
  * Takes Playwright's own browser, or else, for Chromium, the Chrome or Edge that is installed. The text size is what a
  * visitor chose in the settings, in percent. Pages that set their sizes in pixels ignore it.
  */
-export async function openBrowser(name: BrowserName = 'chromium', textSize = 100): Promise<Browser> {
+export async function openBrowser(name: BrowserName = 'chromium', textSize = 100, headless = true): Promise<Browser> {
   const [size, fixedSize] = [Math.round(0.16 * textSize), Math.round(0.13 * textSize)];
   const larger = {
     chromium: { args: [`--blink-settings=defaultFontSize=${size},defaultFixedFontSize=${fixedSize}`] },
@@ -46,7 +47,7 @@ export async function openBrowser(name: BrowserName = 'chromium', textSize = 100
   };
   for (const channel of name === 'chromium' ? [undefined, 'chrome', 'msedge'] : [undefined]) {
     try {
-      return await browsers[name].launch({ channel, ...(textSize === 100 ? {} : larger[name]) });
+      return await browsers[name].launch({ channel, headless, ...(textSize === 100 ? {} : larger[name]) });
     } catch (error) {
       if (!/Executable doesn't exist|is not found at/.test(String(error))) throw error;
     }
@@ -58,8 +59,8 @@ export async function openBrowser(name: BrowserName = 'chromium', textSize = 100
 const firefoxScripts = ['x-western', 'x-unicode', 'x-cyrillic', 'el', 'he', 'ar', 'ja', 'ko', 'zh-CN', 'zh-TW', 'zh-HK', 'th', 'x-devanagari'];
 
 /** The address of a page in another language: the one the page links to, or its own if it follows the browser's language. */
-export async function findLanguage(browser: Browser, url: string, language: string): Promise<{ url: string; error?: string }> {
-  const context = await browser.newContext({ locale: language });
+export async function findLanguage(browser: Browser, url: string, language: string, session?: Session): Promise<{ url: string; error?: string }> {
+  const context = await browser.newContext({ locale: language, storageState: session });
   try {
     const page = await context.newPage();
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
@@ -88,6 +89,8 @@ export interface Options {
   language?: string;
   /** Also opens menus, dialogs and closed answers. */
   menus?: boolean;
+  /** Of a visitor who is signed in. */
+  session?: Session;
 }
 
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
@@ -119,7 +122,7 @@ export const sameProblem = (a: Finding, b: Finding) => a.kind === b.kind && a.wh
 
 const firstLine = (error: unknown) => (error as Error).message.split('\n')[0]!;
 
-async function visit(browser: Browser, url: string, width: number, { language, menus }: Options) {
+async function visit(browser: Browser, url: string, width: number, { language, menus, session }: Options) {
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 780 : 900 },
@@ -128,6 +131,7 @@ async function visit(browser: Browser, url: string, width: number, { language, m
     hasTouch: phone,
     reducedMotion: 'reduce',
     locale: language,
+    storageState: session,
   });
   const findings: Finding[] = [];
   let title = '';
