@@ -322,14 +322,16 @@ export async function open(page: Page, url: string) {
   // One file that never arrives, often an advert, must not keep the whole page from being checked.
   await page.waitForLoadState('load', { timeout: 10_000 }).catch(() =>
     page.evaluate(() => {
-      for (const image of document.images) if (!image.complete) image.setAttribute('data-layoutsnag-unfinished', '');
+      for (const image of document.images) if (!image.complete) image.setAttribute('data-layoutsnag-unfinished', image.src);
       stop();
     }),
   );
-  // A phone shows a page that isn't made for phones as wide as on a computer. Firefox has to be told.
+  // Phones and tablets show a page as wide as it asks for, or as on a computer if it doesn't say, and zoom out. Only the phone mode of Chromium and WebKit knows that.
   const size = page.viewportSize();
-  if (size && size.width < 600 && page.context().browser()?.browserType().name() === 'firefox' && !(await page.evaluate(() => !!document.querySelector('meta[name=viewport]'))))
-    await page.setViewportSize({ width: 980, height: Math.round((980 / size.width) * size.height) });
+  const zooms = size && size.width < 1000 && (size.width >= 600 || page.context().browser()?.browserType().name() === 'firefox');
+  const asked = zooms ? await page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name=viewport]')?.content ?? 'width=980') : '';
+  const wanted = Number(/\bwidth\s*=\s*(\d+)/.exec(asked)?.[1]);
+  if (size && wanted > size.width) await page.setViewportSize({ width: wanted, height: Math.round((wanted / size.width) * size.height) });
   await page.evaluate(async () => {
     // Phones zoom out when a page is too wide, which would make the pictures tiny.
     const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');

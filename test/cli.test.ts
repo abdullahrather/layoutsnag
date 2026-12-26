@@ -25,6 +25,7 @@ const pages: Record<string, string> = {
   '/en': `<html lang="en"><title>English</title><link rel="alternate" hreflang="de-DE" href="/de"><link rel="alternate" hreflang="fr" href="file:///etc/passwd"><p>Hello</p>`,
   '/slow': `<title>Slow</title><style>@font-face{font-family:Late;src:url(/never.woff2)}</style><img src="/never.png" alt="A picture" width="200" height="100">
     <div style="width:50px;overflow-wrap:anywhere;font-family:Late">Accepted</div>`,
+  '/fixed': 'FIXED<title>Fixed</title><div style="width:1000px">As wide as a small computer</div>',
   '/de': '<html lang="de"><title>Deutsch</title><p>Hallo</p>',
 };
 let server: Server;
@@ -50,7 +51,8 @@ before(async () => {
       return;
     }
     response.writeHead(page ? 200 : 403, { 'content-type': 'text/html' });
-    response.end(`<!doctype html><meta name="viewport" content="width=device-width">${page ?? 'Are you a robot?'}`);
+    const width = page?.startsWith('FIXED') ? '1024' : 'device-width';
+    response.end(`<!doctype html><meta name="viewport" content="width=${width}">${page?.replace('FIXED', '') ?? 'Are you a robot?'}`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -101,6 +103,11 @@ describe('the command', { concurrency: 3 }, () => {
     assert.equal(code, 1, text);
     assert.match(text, /Word broken in the middle/);
     assert.doesNotMatch(text, /[Pp]icture/);
+  });
+
+  test('shows a page that asks for a fixed width the way phones and tablets do', async () => {
+    const { code, text } = await run(`${base}/fixed`, '--widths', '360,768', '--out', join(out, 'fixed'));
+    assert.equal(code, 0, text);
   });
 
   test('ends with 2 when the server turns it away', async () => {

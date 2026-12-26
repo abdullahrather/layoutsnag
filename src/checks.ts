@@ -381,6 +381,9 @@ export function findProblems(): Problem[] {
         // A larger button in front starts what is behind it, such as a map or a video.
         const button = e.closest('button, [role=button]')?.getBoundingClientRect();
         if (button && button.width > rect.width && button.height > rect.height) return false;
+        // A strip that fades the list out usually says "show more".
+        const { backgroundImage } = css(e);
+        if (/gradient/.test(backgroundImage) && /, 0\)|transparent/.test(backgroundImage) && size.width > rect.width) return false;
         const label = e.closest('label');
         if (label && (label.control === element || label.contains(element))) return false;
         // A card often has a second link to the same page, which is the one to click.
@@ -422,10 +425,12 @@ export function findProblems(): Problem[] {
   };
   const findBadPictures = () => {
     for (const image of document.images) {
-      const missing = image.complete && !image.hasAttribute('data-layoutsnag-unfinished') && !image.naturalWidth && !!image.currentSrc && isBroken(image);
+      const missing = image.complete && image.getAttribute('data-layoutsnag-unfinished') !== image.src && !image.naturalWidth && !!image.currentSrc && isBroken(image);
       let place: Element = image;
       // A picture that didn't load shrinks to its description, or to nothing. Then the place around it is shown.
       const gone = missing && (image.offsetWidth < 2 || image.offsetHeight < 2) && !(image.hasAttribute('width') && image.width <= 2);
+      // Straight on the page and without any size it counts visitors, and there is nothing to see anyway.
+      if (gone && image.parentElement === document.body) continue;
       if (gone && image.parentElement) place = image.parentElement;
       const box = place.getBoundingClientRect();
       if (box.width < 12 || box.height < 12 || !isShown(gone ? place : image, true) || isMoving(image) || !visiblePart(place, box)) continue;
