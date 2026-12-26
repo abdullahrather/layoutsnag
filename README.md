@@ -1,6 +1,7 @@
 # <img src="assets/logo.svg" width="40" alt=""> layoutsnag
 
 [![CI](https://github.com/abdullahrather/layoutsnag/actions/workflows/ci.yml/badge.svg)](https://github.com/abdullahrather/layoutsnag/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/layoutsnag)](https://www.npmjs.com/package/layoutsnag)
 [![License: MIT](https://img.shields.io/github/license/abdullahrather/layoutsnag)](./LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/abdullahrather/layoutsnag)](https://github.com/abdullahrather/layoutsnag/commits/main)
 
@@ -10,8 +11,9 @@
 
 Finds broken layouts on any website with one command. It opens a page at phone, tablet and desktop width and shows you what is broken, with pictures. There is nothing to set up and there are no baseline screenshots to keep.
 
-> [!NOTE]
-> layoutsnag is new and not on npm yet. Until it is, run it from this repository, as shown [below](#run-it-from-the-repository).
+```bash
+npx layoutsnag example.com
+```
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/report-dark.png">
@@ -19,7 +21,7 @@ Finds broken layouts on any website with one command. It opens a page at phone, 
 </picture>
 
 ```
-$ layoutsnag en.wikipedia.org/wiki/Electric_car
+$ npx layoutsnag en.wikipedia.org/wiki/Electric_car
 
 https://en.wikipedia.org/wiki/Electric_car  Electric car - Wikipedia
   Page scrolls sideways at 360, 768 px
@@ -47,12 +49,12 @@ It leaves alone what is done on purpose: ellipses, sliders, boxes that scroll, h
 ## Use
 
 ```bash
-layoutsnag example.com                          # one page
-layoutsnag example.com example.com/pricing      # several pages
-layoutsnag example.com --site                   # the pages in the site's sitemap
-layoutsnag example.com/docs --site              # only those below /docs
-layoutsnag example.com --languages de,fr        # the German and French versions
-layoutsnag localhost:3000 --widths 320,1920     # your own widths
+npx layoutsnag example.com                          # one page
+npx layoutsnag example.com example.com/pricing      # several pages
+npx layoutsnag example.com --site                   # the pages in the site's sitemap
+npx layoutsnag example.com/docs --site              # only those below /docs
+npx layoutsnag example.com --languages de,fr        # the German and French versions
+npx layoutsnag localhost:3000 --widths 320,1920     # your own widths
 ```
 
 | Option | Default | |
@@ -89,17 +91,7 @@ jobs:
 
 It takes the same options as the command: `site`, `limit`, `languages`, `widths` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
 
-## Run it from the repository
-
-You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser.
-
-```bash
-git clone https://github.com/abdullahrather/layoutsnag.git
-cd layoutsnag
-npm install
-npm run build
-node dist/cli.js example.com
-```
+You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. To keep layoutsnag in a project, run `npm install --save-dev layoutsnag`.
 
 ## Limits
 
@@ -111,6 +103,7 @@ node dist/cli.js example.com
 ## Development
 
 ```bash
+npm install
 npm run typecheck
 npm test
 ```
