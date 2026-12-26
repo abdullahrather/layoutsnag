@@ -317,8 +317,15 @@ function refuseErrorPage(response: Response | null) {
 }
 
 export async function open(page: Page, url: string) {
-  const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   refuseErrorPage(response);
+  // One file that never arrives, often an advert, must not keep the whole page from being checked.
+  await page.waitForLoadState('load', { timeout: 10_000 }).catch(() =>
+    page.evaluate(() => {
+      for (const image of document.images) if (!image.complete) image.setAttribute('data-layoutsnag-unfinished', '');
+      stop();
+    }),
+  );
   // A phone shows a page that isn't made for phones as wide as on a computer. Firefox has to be told.
   const size = page.viewportSize();
   if (size && size.width < 600 && page.context().browser()?.browserType().name() === 'firefox' && !(await page.evaluate(() => !!document.querySelector('meta[name=viewport]'))))

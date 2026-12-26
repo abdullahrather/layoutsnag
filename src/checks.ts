@@ -422,7 +422,7 @@ export function findProblems(): Problem[] {
   };
   const findBadPictures = () => {
     for (const image of document.images) {
-      const missing = image.complete && !image.naturalWidth && !!image.currentSrc && isBroken(image);
+      const missing = image.complete && !image.hasAttribute('data-layoutsnag-unfinished') && !image.naturalWidth && !!image.currentSrc && isBroken(image);
       let place: Element = image;
       // A picture that didn't load shrinks to its description, or to nothing. Then the place around it is shown.
       const gone = missing && (image.offsetWidth < 2 || image.offsetHeight < 2) && !(image.hasAttribute('width') && image.width <= 2);
