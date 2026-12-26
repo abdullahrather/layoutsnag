@@ -21,6 +21,8 @@ export interface PageResult {
   findings: Finding[];
   /** How many more it has that an earlier page has too, and that are only told there. */
   repeated: number;
+  /** Why there was nothing to compare it with. */
+  notCompared?: string;
   /** Why the page couldn't be checked, at the widths where it couldn't. */
   errors: { widths: number[]; message: string }[];
 }
@@ -146,7 +148,8 @@ async function photograph(page: Page, box: Box): Promise<Buffer | undefined> {
     // Phones zoom out when a page is too wide, which would make the picture tiny.
     const viewport = document.querySelector('meta[name=viewport]');
     if (viewport && !/minimum-scale/.test((viewport as HTMLMetaElement).content)) (viewport as HTMLMetaElement).content += ',minimum-scale=1';
-    scrollTo({ left: box.x + box.width - innerWidth, top: box.y - 80, behavior: 'instant' });
+    // In the middle of the screen, where fixed headers don't cover it.
+    scrollTo({ left: box.x + box.width - innerWidth, top: box.y - Math.max(80, (innerHeight - box.height) / 2), behavior: 'instant' });
     const frame = document.createElement('div');
     frame.id = 'layoutsnag-frame';
     frame.style.cssText =

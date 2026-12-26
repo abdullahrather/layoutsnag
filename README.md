@@ -55,12 +55,34 @@ layoutsnag localhost:3000 --widths 320,1920     # your own widths
 | `--site` | off | Takes the pages from the sitemap. A problem that several pages share is told once |
 | `--limit` | `25` | The most pages to take from a sitemap. If it lists more, they are spread over the whole list |
 | `--languages` | | Follows the page's own links to its translations (`hreflang`), or else asks for the language as a browser does |
+| `--compare` | | Another address of the same site. Problems that the same page has there too are left out |
 | `--widths` | `360,768,1280` | Screen widths in pixels |
 | `--out` | `layoutsnag-report` | Folder for the report, one HTML file with everything in it |
 
 It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI.
 
 Translations are where layouts break most easily: a German word can be twice as long as the English one it replaces.
+
+## In pull requests
+
+The action checks the preview of a pull request and compares it with the site as it is now, so it fails only for problems that are new. The report with the pictures is kept with the run.
+
+```yaml
+name: Layout
+on: pull_request
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      # … start your site here, or wait for its preview
+      - uses: abdullahrather/layoutsnag@main
+        with:
+          urls: localhost:3000
+          compare: https://example.com
+          languages: de,fr
+```
+
+It takes the same options as the command: `site`, `limit`, `languages`, `widths` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
 
 ## Run it from the repository
 

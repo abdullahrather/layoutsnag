@@ -11,6 +11,7 @@ export const kindNames: Record<Kind, string> = {
 
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const repeatedText = (n: number) => `${count(n, 'problem')} that an earlier page has too.`;
+export const notComparedText = (why: string) => `Not compared, so old problems are among these: ${why}`;
 export const atWidths = (widths: number[]) => `${widths.join(', ')} px`;
 
 // Everything that comes from a page goes through this: the page may belong to anybody.
@@ -44,7 +45,7 @@ export function htmlReport(results: PageResult[], widths: number[]): string {
     return `<section>
 <h2>${escape(result.title || result.url)}</h2>
 <p class="small"><a href="${escape(result.url)}" rel="noreferrer">${escape(result.url)}</a>${result.language ? ` · ${escape(result.language)}` : ''}</p>
-${errors.join('\n')}${repeated}${clean}
+${errors.join('\n')}${result.notCompared && cards.length ? `<p class="small">${escape(notComparedText(result.notCompared))}</p>` : ''}${repeated}${clean}
 <div class="cards">
 ${cards.join('\n')}
 </div>

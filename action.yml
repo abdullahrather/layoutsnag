@@ -1,0 +1,71 @@
+name: layoutsnag
+description: Finds broken layouts on your website, and only the new ones in a pull request.
+author: Abdullah Rather
+branding:
+  icon: layout
+  color: orange
+
+inputs:
+  urls:
+    description: The addresses to check, separated by spaces or new lines.
+    required: true
+  compare:
+    description: The address of the site as it is now. Problems it has too are left out.
+  site:
+    description: Set to true to check the pages in the site's sitemap.
+    default: 'false'
+  limit:
+    description: The most pages to take from a sitemap.
+    default: '25'
+  languages:
+    description: Languages to check the pages in, such as de,fr.
+  widths:
+    description: Screen widths in pixels.
+    default: 360,768,1280
+  report-name:
+    description: The name of the report among the artifacts of the run.
+    default: layoutsnag-report
+
+runs:
+  using: composite
+  steps:
+    - name: Install layoutsnag
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+    - name: Check the layout
+      shell: bash
+      env:
+        URLS: ${{ inputs.urls }}
+        COMPARE: ${{ inputs.compare }}
+        SITE: ${{ inputs.site }}
+        LIMIT: ${{ inputs.limit }}
+        LANGUAGES: ${{ inputs.languages }}
+        WIDTHS: ${{ inputs.widths }}
+        OUT: ${{ runner.temp }}/layoutsnag-report
+        CLI: ${{ github.action_path }}/src/cli.ts
+      run: |
+        options=(--out "$OUT" --limit "$LIMIT" --widths "$WIDTHS")
+        if [ "$SITE" = true ]; then options+=(--site); fi
+        if [ -n "$COMPARE" ]; then options+=(--compare "$COMPARE"); fi
+        if [ -n "$LANGUAGES" ]; then options+=(--languages "$LANGUAGES"); fi
+        read -r -d '' -a urls <<< "$URLS" || true
+        code=0
+        node "$CLI" "${options[@]}" -- "${urls[@]}" > "$RUNNER_TEMP/layoutsnag.txt" 2>&1 || code=$?
+        cat "$RUNNER_TEMP/layoutsnag.txt"
+        {
+          echo '### layoutsnag'
+          echo '<pre>'
+          sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e '/^$/s/^$/\&nbsp;/' "$RUNNER_TEMP/layoutsnag.txt"
+          echo '</pre>'
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit "$code"
+
+    - name: Keep the report
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.report-name }}
+        path: ${{ runner.temp }}/layoutsnag-report
+        if-no-files-found: ignore
