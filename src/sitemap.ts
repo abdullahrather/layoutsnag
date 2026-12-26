@@ -36,7 +36,8 @@ export async function pagesOfSite(address: string, limit: number, live?: string)
 async function sitemapsOf(start: URL): Promise<string[]> {
   const robots = (await fetchText(new URL('/robots.txt', start).href)) ?? '';
   const named = [...robots.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]!).filter((url) => URL.canParse(url));
-  return [...named, new URL('/sitemap.xml', start).href].slice(0, named.length || 1);
+  // The usual name, and those that Astro and WordPress plugins give it.
+  return named.length ? named : ['/sitemap.xml', '/sitemap-index.xml', '/sitemap_index.xml'].map((path) => new URL(path, start).href);
 }
 
 function onSite(place: string, start: URL, live?: string): string | undefined {
