@@ -82,7 +82,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # … start your site here, or wait for its preview
-      - uses: abdullahrather/layoutsnag@main
+      - uses: abdullahrather/layoutsnag@v0
         with:
           urls: localhost:3000
           compare: https://example.com
