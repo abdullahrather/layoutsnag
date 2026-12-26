@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page, type Response } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type Page, type Response } from 'playwright-core';
 import { findProblems, type Kind } from './checks.ts';
 import { readColours } from './dark.ts';
 
@@ -28,17 +28,33 @@ export interface PageResult {
   errors: { widths: number[]; message: string }[];
 }
 
-/** Takes Playwright's own browser, or else the Chrome or Edge that is installed. */
-export async function openBrowser(): Promise<Browser> {
-  for (const channel of [undefined, 'chrome', 'msedge']) {
+const browsers = { chromium, firefox, webkit };
+export type BrowserName = keyof typeof browsers;
+export const browserNames = Object.keys(browsers) as BrowserName[];
+
+/**
+ * Takes Playwright's own browser, or else, for Chromium, the Chrome or Edge that is installed. The text size is what a
+ * visitor chose in the settings, in percent. Pages that set their sizes in pixels ignore it.
+ */
+export async function openBrowser(name: BrowserName = 'chromium', textSize = 100): Promise<Browser> {
+  const [size, fixedSize] = [Math.round(0.16 * textSize), Math.round(0.13 * textSize)];
+  const larger = {
+    chromium: { args: [`--blink-settings=defaultFontSize=${size},defaultFixedFontSize=${fixedSize}`] },
+    firefox: { firefoxUserPrefs: Object.fromEntries(firefoxScripts.flatMap((script) => [[`font.size.variable.${script}`, size], [`font.size.monospace.${script}`, fixedSize]])) },
+    webkit: {},
+  };
+  for (const channel of name === 'chromium' ? [undefined, 'chrome', 'msedge'] : [undefined]) {
     try {
-      return await chromium.launch({ channel });
+      return await browsers[name].launch({ channel, ...(textSize === 100 ? {} : larger[name]) });
     } catch (error) {
       if (!/Executable doesn't exist|is not found at/.test(String(error))) throw error;
     }
   }
-  throw new Error('No browser found. Install Chrome, or run: npx playwright-core install chromium');
+  throw new Error(`No browser found. ${name === 'chromium' ? 'Install Chrome, or run' : 'Run'}: npx playwright-core install ${name}`);
 }
+
+/** Firefox keeps a text size for each of these. */
+const firefoxScripts = ['x-western', 'x-unicode', 'x-cyrillic', 'el', 'he', 'ar', 'ja', 'ko', 'zh-CN', 'zh-TW', 'zh-HK', 'th', 'x-devanagari'];
 
 /** The address of a page in another language: the one the page links to, or its own if it follows the browser's language. */
 export async function findLanguage(browser: Browser, url: string, language: string): Promise<{ url: string; error?: string }> {
@@ -67,23 +83,16 @@ export async function findLanguage(browser: Browser, url: string, language: stri
   }
 }
 
-/** How a visitor has set up their browser. */
-export interface Settings {
-  language?: string;
-  /** In percent of the usual size. */
-  textSize?: number;
-}
-
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
-export async function checkPage(browser: Browser, url: string, widths: number[], settings: Settings = {}): Promise<PageResult> {
+export async function checkPage(browser: Browser, url: string, widths: number[], language?: string): Promise<PageResult> {
   const visits = await Promise.all(
     widths.map(async (width) => {
-      const first = await visit(browser, url, width, settings);
+      const first = await visit(browser, url, width, language);
       // Some pages load themselves once more, just when they are looked at.
-      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, settings) : first;
+      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, language) : first;
     }),
   );
-  const result: PageResult = { url, language: settings.language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
+  const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
   for (const { width, error, findings } of visits) {
     if (error) {
       const known = result.errors.find((e) => e.message === error);
@@ -103,11 +112,12 @@ export const sameProblem = (a: Finding, b: Finding) => a.kind === b.kind && a.wh
 
 const firstLine = (error: unknown) => (error as Error).message.split('\n')[0]!;
 
-async function visit(browser: Browser, url: string, width: number, { language, textSize = 100 }: Settings) {
+async function visit(browser: Browser, url: string, width: number, language?: string) {
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 780 : 900 },
-    isMobile: phone,
+    // Playwright's Firefox has no phone mode. The width is what matters most.
+    isMobile: browser.browserType().name() === 'firefox' ? undefined : phone,
     hasTouch: phone,
     reducedMotion: 'reduce',
     locale: language,
@@ -117,7 +127,6 @@ async function visit(browser: Browser, url: string, width: number, { language, t
   let error: string | undefined;
   try {
     const page = await context.newPage();
-    if (textSize !== 100) await setTextSize(page, textSize);
     await open(page, url);
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
@@ -132,12 +141,6 @@ async function visit(browser: Browser, url: string, width: number, { language, t
     await context.close();
   }
   return { width, title, error, findings };
-}
-
-/** The font size that a visitor chose in the settings of the browser. Pages that set their sizes in pixels ignore it. */
-async function setTextSize(page: Page, percent: number) {
-  const session = await page.context().newCDPSession(page);
-  await session.send('Page.setFontSizes', { fontSizes: { standard: Math.round(0.16 * percent), fixed: Math.round(0.13 * percent) } });
 }
 
 /** Below this, a text can hardly be made out. */

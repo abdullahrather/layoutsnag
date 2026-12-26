@@ -1,4 +1,4 @@
-import type { PageResult } from './browser.ts';
+import type { BrowserName, PageResult } from './browser.ts';
 import type { Kind } from './checks.ts';
 
 export const kindNames: Record<Kind, string> = {
@@ -14,6 +14,8 @@ export const kindNames: Record<Kind, string> = {
   'lost-in-dark': 'Text is lost in dark mode',
 };
 
+const browserTitles: Record<BrowserName, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
+
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const repeatedText = (n: number) => `${count(n, 'problem')} that an earlier page has too.`;
 export const notComparedText = (why: string) => `Not compared, so old problems are among these: ${why}`;
@@ -26,7 +28,7 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCode
 const logo = `<svg width="44" height="44" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" aria-hidden="true"><rect x="8" y="10" width="40" height="44" rx="8"/><path d="M19 24h17"/><path stroke="#F4502F" d="M19 39h38"/></svg>`;
 
 /** The report as one HTML file that needs nothing else, so it can be sent or kept as it is. */
-export function htmlReport(results: PageResult[], widths: number[], textSize = 100): string {
+export function htmlReport(results: PageResult[], widths: number[], { browser, textSize }: { browser: BrowserName; textSize: number }): string {
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
   // On a whole site, the pages with something to see come first and the clean ones are only counted.
   const notable = results.length > 10 ? results.filter((r) => r.findings.length || r.errors.length) : results;
@@ -90,7 +92,7 @@ code { font: .8125rem/1.5 ui-monospace, monospace; }
 <main>
 ${logo}
 <h1>${total ? `${count(total, 'problem')} found` : results.some((r) => r.errors.length) ? 'Not everything was checked' : 'Nothing found'}</h1>
-<p class="lead">${count(results.length, 'page')} at ${atWidths(widths)}${textSize === 100 ? '' : ` with text at ${textSize} %`}, checked by <a href="https://github.com/abdullahrather/layoutsnag">layoutsnag</a>.</p>
+<p class="lead">${count(results.length, 'page')} at ${atWidths(widths)}${textSize === 100 ? '' : ` with text at ${textSize} %`} in ${browserTitles[browser]}, checked by <a href="https://github.com/abdullahrather/layoutsnag">layoutsnag</a>.</p>
 ${pages.join('\n')}
 ${rest ? `<p class="clean">Nothing new on ${rest === 1 ? 'the other page' : `the other ${rest} pages`}.</p>` : ''}
 </main>

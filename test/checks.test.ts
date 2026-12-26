@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Browser } from 'playwright-core';
-import { isAboutText, isPainted, openBrowser } from '../src/browser.ts';
+import { isAboutText, isPainted, openBrowser, type BrowserName } from '../src/browser.ts';
 import { findProblems, type Kind } from '../src/checks.ts';
 
 let browser: Browser;
 before(async () => {
-  browser = await openBrowser();
+  browser = await openBrowser(process.env.BROWSER as BrowserName);
 });
 after(() => browser.close());
 

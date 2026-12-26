@@ -55,7 +55,7 @@ after(async () => {
 
 const run = (...args: string[]) =>
   new Promise<{ code: number; text: string }>((resolve) => {
-    execFile(process.execPath, ['src/cli.ts', ...args], { env: { ...process.env, NO_COLOR: '1' } }, (error, stdout, stderr) =>
+    execFile(process.execPath, ['src/cli.ts', ...(process.env.BROWSER ? ['--browser', process.env.BROWSER] : []), ...args], { env: { ...process.env, NO_COLOR: '1' } }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr }),
     );
   });
@@ -66,9 +66,9 @@ test('ends with 0 for a page without problems', async () => {
   assert.match(text, /Nothing found\./);
 });
 
-test('says in the report which text size was used', async () => {
+test('says in the report which text size was used', { skip: process.env.BROWSER === 'webkit' }, async () => {
   await run(`${base}/good`, '--widths', '800', '--text-size', '200', '--out', join(out, 'large'));
-  assert.match(await readFile(join(out, 'large', 'index.html'), 'utf8'), /1 page at 800 px with text at 200 %/);
+  assert.match(await readFile(join(out, 'large', 'index.html'), 'utf8'), /1 page at 800 px with text at 200 % in (Chromium|Firefox)/);
 });
 
 test('ends with 1 and writes a report with pictures', async () => {
@@ -167,6 +167,8 @@ test('explains wrong input', async () => {
     [['example.com', '--languages', 'german!'], /Not a list of languages/],
     [['example.com', '--limit', '0'], /Not a number of pages/],
     [['example.com', '--text-size', 'big'], /Not a text size/],
+    [['example.com', '--browser', 'lynx'], /Not one of chromium, firefox, webkit/],
+    [['example.com', '--browser', 'webkit', '--text-size', '200'], /can only be set in/],
     [['example.com', '--wat'], /--wat/],
   ] as [string[], RegExp][]) {
     const { code, text } = await run(...args);

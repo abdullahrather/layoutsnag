@@ -35,6 +35,30 @@ jobs:
           npm pack --pack-destination "$RUNNER_TEMP"
           cd "$RUNNER_TEMP" && npm init -y && npm install ./layoutsnag-*.tgz && npx layoutsnag --help
 
+  browsers:
+    name: Test (${{ matrix.browser }} on ${{ matrix.system }})
+    runs-on: ${{ matrix.system }}-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ubuntu, browser: firefox }
+          - { system: ubuntu, browser: webkit }
+          - { system: macos, browser: webkit }
+          - { system: windows, browser: chromium }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright-core install --with-deps ${{ matrix.browser }}
+      - run: npm test
+        env:
+          BROWSER: ${{ matrix.browser }}
+
   action:
     name: The action on a page (${{ matrix.node || 'the Node of the runner' }})
     runs-on: ubuntu-latest

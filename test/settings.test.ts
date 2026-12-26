@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import type { Browser } from 'playwright-core';
-import { checkPage, openBrowser } from '../src/browser.ts';
+import { checkPage, openBrowser, type BrowserName } from '../src/browser.ts';
 
 const darkPage = '@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }';
 const pages: Record<string, string> = {
@@ -28,15 +28,15 @@ before(async () => {
     response.end(`<!doctype html><meta name="viewport" content="width=device-width">${pages[request.url!] ?? ''}`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  browser = await openBrowser();
+  browser = await openBrowser(process.env.BROWSER as BrowserName);
 });
 after(async () => {
   await browser.close();
   server.close();
 });
 
-async function kindsAt(path: string, textSize?: number) {
-  const { errors, findings } = await checkPage(browser, `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, [360], { textSize });
+async function kindsAt(path: string, setUp = browser) {
+  const { errors, findings } = await checkPage(setUp, `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, [360]);
   assert.deepEqual(errors, []);
   assert.ok(findings.every((f) => f.picture));
   return findings.map((f) => `${f.kind}: ${f.text}`);
@@ -51,7 +51,12 @@ for (const path of ['/both', '/light-only', '/painted-behind', '/while-loading',
   test(`leaves ${path} alone in dark mode`, async () => assert.deepEqual(await kindsAt(path), []));
 }
 
-test('finds what breaks with larger text', async () => {
+test('finds what breaks with larger text', { skip: process.env.BROWSER === 'webkit' }, async () => {
   assert.deepEqual(await kindsAt('/button'), []);
-  assert.deepEqual(await kindsAt('/button', 200), ['cut-off-text: Save all the changes now']);
+  const large = await openBrowser(process.env.BROWSER as BrowserName, 200);
+  try {
+    assert.deepEqual(await kindsAt('/button', large), ['cut-off-text: Save all the changes now']);
+  } finally {
+    await large.close();
+  }
 });
