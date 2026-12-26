@@ -1,4 +1,4 @@
-import { chromium, firefox, webkit, type Browser, type Page, type Response } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page, type Response } from 'playwright-core';
 import { findProblems, type Kind, type Problem } from './checks.ts';
 import { readColours } from './dark.ts';
 import type { Session } from './login.ts';
@@ -101,7 +101,7 @@ export async function checkPage(browser: Browser, url: string, widths: number[],
     widths.map(async (width) => {
       const first = await visit(browser, url, width, options);
       // Some pages load themselves once more, just when they are looked at.
-      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, options) : first;
+      return loadedAgain.test(first.error ?? '') ? visit(browser, url, width, options) : first;
     }),
   );
   const result: PageResult = { url, language: options.language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, ignored: 0, errors: [] };
@@ -122,11 +122,28 @@ export async function checkPage(browser: Browser, url: string, widths: number[],
 
 export const sameProblem = (a: Finding, b: Finding) => a.kind === b.kind && a.where === b.where && a.text === b.text;
 
+const loadedAgain = /Execution context was destroyed|because of a navigation/;
 const firstLine = (error: unknown) => (error as Error).message.split('\n')[0]!;
 
-async function visit(browser: Browser, url: string, width: number, { language, menus, session }: Options) {
+/**
+ * Pages that are checked for the same kind of visitor share a context, and so everything they have loaded already. That
+ * is what happens to a real visitor too, and whole sites take about half the time.
+ */
+const visitors = new WeakMap<Browser, Map<string, Promise<BrowserContext>>>();
+function visitor(browser: Browser, width: number, options: Options): Promise<BrowserContext> {
+  // A click can change what a site remembers, so whoever clicks gets a context for one page only.
+  if (options.menus) return newVisitor(browser, width, options);
+  const known = visitors.get(browser) ?? new Map<string, Promise<BrowserContext>>();
+  visitors.set(browser, known);
+  const key = `${width} ${options.language}`;
+  const context = known.get(key) ?? newVisitor(browser, width, options);
+  known.set(key, context);
+  return context;
+}
+
+function newVisitor(browser: Browser, width: number, { language, session }: Options): Promise<BrowserContext> {
   const phone = width < 600;
-  const context = await browser.newContext({
+  return browser.newContext({
     viewport: { width, height: phone ? 780 : 900 },
     // Playwright's Firefox has no phone mode. The width is what matters most.
     isMobile: browser.browserType().name() === 'firefox' ? undefined : phone,
@@ -134,24 +151,29 @@ async function visit(browser: Browser, url: string, width: number, { language, m
     reducedMotion: 'reduce',
     locale: language,
     storageState: session,
+    serviceWorkers: 'block',
   });
+}
+
+async function visit(browser: Browser, url: string, width: number, options: Options) {
+  const context = await visitor(browser, width, options);
+  const page = await context.newPage();
   const findings: Finding[] = [];
   let title = '';
   let error: string | undefined;
   try {
-    const page = await context.newPage();
     await open(page, url);
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
     for (const { index, box, ...problem } of await lookAt(page)) {
       findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
-    if (menus) findings.push(...(await findInMenus(page, url, width)));
+    if (options.menus) findings.push(...(await findInMenus(page, url, width)));
     findings.push(...(await findLostInDark(page, url, width)));
   } catch (e) {
     error = firstLine(e);
   } finally {
-    await context.close();
+    await (options.menus ? context : page).close();
   }
   return { width, title, error, findings };
 }
@@ -165,8 +187,17 @@ export async function findInMenus(page: Page, url: string, width: number): Promi
   for (const [index, name] of openers.entries()) {
     const click = async () => {
       const opener = (await page.evaluateHandle((index) => (window as unknown as { layoutsnagOpeners: Element[] }).layoutsnagOpeners[index]!, index)).asElement();
-      // Under a cookie banner, a visitor would have to close that first. A click by script gets through.
-      await opener?.click({ timeout: 700 }).catch(() => opener.evaluate((element) => (element as HTMLElement).click()));
+      await opener?.evaluate((element) => {
+        element.removeAttribute('data-layoutsnag-clicked');
+        element.addEventListener('click', () => element.setAttribute('data-layoutsnag-clicked', ''), { once: true, capture: true });
+      });
+      // Under a cookie banner, a visitor would have to close that first. A click by script gets through. On a slow
+      // computer, a click can have arrived although it wasn't confirmed in time, and a second one would close the menu.
+      await opener?.click({ timeout: 700 }).catch(() =>
+        opener.evaluate((element) => {
+          if (!element.hasAttribute('data-layoutsnag-clicked')) (element as HTMLElement).click();
+        }),
+      );
       await page.evaluate(waitUntilStill);
     };
     try {
@@ -198,12 +229,25 @@ const readable = 3;
 
 /** Texts that can be read as usual, but not on a device that is set to dark. */
 export async function findLostInDark(page: Page, url: string, width: number): Promise<Finding[]> {
-  const read = async () => {
+  const readOnce = async () => {
     await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
     return (await page.evaluate(readColours)).map((text, index) => ({ ...text, index, key: `${text.where} ${text.text}` }));
   };
-  const light = new Set((await read()).filter((text) => text.contrast >= readable).map((text) => text.key));
+  // Some pages load themselves again when the setting changes.
+  const read = () =>
+    readOnce().catch(async (error) => {
+      if (!loadedAgain.test(String(error))) throw error;
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(300);
+      return readOnce();
+    });
+  const usual = await read();
+  const light = new Set(usual.filter((text) => text.contrast >= readable).map((text) => text.key));
   await page.emulateMedia({ colorScheme: 'dark' });
+  // Most pages stay as they are. Those that change may do so slowly.
+  await page.waitForTimeout(50);
+  const colours = (texts: { key: string; contrast: number }[]) => texts.map((text) => `${text.key} ${text.contrast}`).join();
+  if (colours(await read()) === colours(usual)) return [];
   await page.waitForTimeout(300);
   const places = new Set<string>();
   const suspects = (await read()).filter(({ key, where, contrast }) => contrast < lost && light.has(key) && !places.has(where) && places.add(where));
@@ -212,11 +256,13 @@ export async function findLostInDark(page: Page, url: string, width: number): Pr
   // The styles don't tell everything, so the pictures decide, first as usual and then in the dark.
   await page.emulateMedia({ colorScheme: 'light' });
   await page.waitForTimeout(300);
+  const asked = new Set(suspects.slice(0, 12).map((text) => text.key));
   const sure = new Set<string>();
   // The rest of a page that is lost in this many places is no news.
-  for (const { key, index, box } of suspects.slice(0, 12)) if (((await contrastSeen(page, index, box)) ?? 0) >= readable) sure.add(key);
+  for (const { key, index, box } of await read()) if (asked.delete(key) && ((await contrastSeen(page, index, box)) ?? 0) >= readable) sure.add(key);
   if (!sure.size) return [];
-  // Some pages only look at the setting while they load.
+  // Some pages only look at the setting while they load. Left first, a page can't load itself again in between.
+  await page.goto('about:blank');
   await page.emulateMedia({ colorScheme: 'dark' });
   await open(page, url);
   const findings: Finding[] = [];

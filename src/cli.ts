@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { mkdir, writeFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, styleText } from 'node:util';
@@ -191,10 +192,11 @@ async function main(): Promise<number> {
       if (old) result.findings = result.findings.filter((finding) => !old.findings.some((f) => coveredBy(finding, f)));
       return result;
     };
-    // Three pages at a time, told in the order they were asked for.
+    // Several pages at a time, as many as the computer can take, told in the order they were asked for.
+    const atOnce = Math.max(3, Math.min(6, Math.floor(availableParallelism() / 3)));
     const running: Promise<PageResult | undefined>[] = [];
     for (let i = 0; i < jobs.length; i++) {
-      while (running.length < Math.min(jobs.length, i + 3)) {
+      while (running.length < Math.min(jobs.length, i + atOnce)) {
         running.push(check(jobs[running.length]!));
       }
       const result = await running[i];

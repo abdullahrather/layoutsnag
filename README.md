@@ -162,7 +162,7 @@ I broke 55 real websites in random places, at three widths and 1,220 times in al
 | Picture is distorted | 99 of 104 (95 %) |
 | Picture is missing | 108 of 115 (94 %) |
 
-The same pages as they are gave 18 findings, which I looked at one by one: 17 are real mistakes and one was a false alarm (a moving ticker). The check itself takes about 90 ms per page and width; the rest is loading.
+The same pages as they are gave 18 findings, which I looked at one by one: 17 are real mistakes and one was a false alarm (a moving ticker). The check itself takes about 90 ms per page and width; the rest is loading. Twelve pages of a site at three widths took 7 to 12 seconds on my laptop.
 
 [How this is measured](./bench/README.md), so you can repeat it. Websites change, so your numbers will differ a little.
 
