@@ -29,6 +29,18 @@ inputs:
 runs:
   using: composite
   steps:
+    # The runner's own Node is left alone if it can run TypeScript, because later steps may need that version.
+    - name: Look at the version of Node
+      id: node
+      shell: bash
+      run: node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 23 || (a === 22 && b >= 18) || (a === 23 && b >= 6) ? 0 : 1)' || echo "old=true" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-node@v6
+      if: steps.node.outputs.old
+      with:
+        node-version: 24
+        package-manager-cache: false
+
     - name: Install layoutsnag
       shell: bash
       working-directory: ${{ github.action_path }}
