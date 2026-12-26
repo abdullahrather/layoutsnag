@@ -2,7 +2,7 @@
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { table } from "../pages";
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-const problems = table("README.md", "| Problem | Example |");
+const problems = table("docs/problems.md", "| Problem | Example |");
 const found = table("bench/README.md", "| Planted mistake | Found |").map(([kind, figure]) => ({ kind: kind!, count: figure!.split(" (")[0]!, percent: Number(/\((\d+)/.exec(figure!)![1]) }));
 const uses = [
   { title: "On your whole site", text: "Take the pages from the sitemap, in every language you offer. What repeats is told once.", page: "options" },

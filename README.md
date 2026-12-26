@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/abdullahrather/layoutsnag/actions/workflows/ci.yml/badge.svg)](https://github.com/abdullahrather/layoutsnag/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/layoutsnag)](https://www.npmjs.com/package/layoutsnag)
+[![Documentation](https://img.shields.io/badge/docs-guides%20and%20results-F6512F)](https://layoutsnag.abdullahrather.com)
 [![License: MIT](https://img.shields.io/github/license/abdullahrather/layoutsnag)](./LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/abdullahrather/layoutsnag)](https://github.com/abdullahrather/layoutsnag/commits/main)
 
@@ -15,89 +16,40 @@ Finds broken layouts on any website with one command. It opens a page at phone, 
 npx layoutsnag example.com
 ```
 
-**[Documentation, with a page you can break yourself](https://layoutsnag.abdullahrather.com/)**
+**[Documentation, with a page you can break yourself](https://layoutsnag.abdullahrather.com)** · [See a report](https://layoutsnag.abdullahrather.com/demo/report.html) · [How well it works](https://layoutsnag.abdullahrather.com/results/)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/report-dark.png">
   <img src="assets/report-light.png" alt="The report for the German version of a made-up bicycle shop: a long word sticks out of its card, the word on a button is broken in the middle, and a sentence is cut off">
 </picture>
 
-```
-$ npx layoutsnag en.wikipedia.org/wiki/Electric_car
+The report is one HTML file with all pictures inside. The shop is made up.
 
-https://en.wikipedia.org/wiki/Electric_car  Electric car - Wikipedia
-  Page scrolls sideways at 360, 768 px
-    The page is 144px wider than the screen.
-  Word broken in the middle at 768 px
-    “Californi/a” California
+## What it does
 
-2 problems on 1 page. Report: file:///…/layoutsnag-report/index.html
-```
-
-The terminal output is a real result from December 2026; the shop in the picture is made up.
-
-## What it finds
-
-| Problem | Example |
-| --- | --- |
-| Page scrolls sideways | A table is wider than the phone, and the whole page moves |
-| Word broken in the middle | A button says "Accepte" and, on the next line, "d" |
-| Text cut off | The end of a label is hidden, without "…" |
-| Text outside its box | A long German word sticks out of its card |
-| Texts on top of each other | A badge covers the title |
-| Button or link is covered | Something invisible lies over "Buy", so clicks don't reach it |
-| Button or link off the screen | The menu button is past the edge, where nobody can scroll to |
-| Picture is distorted | A logo is squeezed to fit its place |
-| Picture is missing | The file is gone, or isn't a picture |
-| Text is lost in dark mode | The page turns dark with the device, but a heading stays black |
-
-It leaves alone what is done on purpose: ellipses, sliders, boxes that scroll, hyphenated words, and text for screen readers only.
+- **Finds [ten kinds of problems](docs/problems.md):** pages that scroll sideways, broken words, text that is cut off or outside its box, buttons nobody can click, missing pictures, text lost in dark mode and more.
+- **Leaves alone what is done on purpose,** such as sliders, "…" and hyphenated words. For the rest there are [exceptions](docs/settings.md).
+- **Checks whole sites:** the pages of a sitemap, other languages, menus, and pages behind a sign-in.
+- **Fits into your work:** a [GitHub Action](docs/pull-requests.md) that tells only what is new in a pull request, and a [function for Playwright tests](docs/playwright.md).
+- **Is measured:** it found 96 % of 1,837 mistakes planted in real websites that had not been used while writing the checks. [The numbers and the limits](bench/README.md)
 
 ## Use
 
-You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. To keep layoutsnag in a project, run `npm install --save-dev layoutsnag`.
+You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. If you use it often, install it with `npm install -g layoutsnag` and leave out `npx`.
 
 ```bash
-npx layoutsnag example.com                          # one page
-npx layoutsnag example.com --site                   # the pages in the site's sitemap
-npx layoutsnag example.com --languages de,fr        # the German and French versions
-npx layoutsnag example.com/account --login          # you sign in first, in a window
-npx layoutsnag example.com --menus                  # opens menus and dialogs too
-npx layoutsnag example.com --browser webkit         # as Safari shows it
-npx layoutsnag example.com --text-size 200          # for visitors who read with larger text
+npx layoutsnag example.com                      # one page
+npx layoutsnag localhost:3000                   # a site on your computer
+npx layoutsnag example.com --site               # the pages in the site's sitemap
+npx layoutsnag example.com --languages de,fr    # the German and French versions
 ```
 
-It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI.
+It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI. [All options](docs/options.md)
 
-- [All options](docs/options.md)
-- [Settings and exceptions](docs/settings.md): what is meant to be like that is left out
-- [In pull requests](docs/pull-requests.md): a GitHub Action that tells only new problems and comments on the pull request
-- [In your Playwright tests](docs/playwright.md): `expect(await findLayoutProblems(page)).toEqual([])`
-- [What each problem means and how to fix it](docs/problems.md)
+## Contributing
 
-## How well it works
-
-I broke real websites in random places, 1,837 times in all, and layoutsnag found 96 % of it. None of these sites had been used while writing the checks. On the same pages as they are, 24 of 26 findings were real mistakes. [The numbers, and how they are measured](bench/README.md)
-
-## Limits
-
-- It checks a page as it is right after loading. Menus are opened with `--menus`, but only those that say that they are one.
-- Some sign-ins, such as Google's, refuse a browser that a program has opened. Then `--login` can't help.
-- Some sites show a check for robots instead of the page. layoutsnag says so where it recognises it; the page's title in the output shows what was really checked.
-- It found [96 % of the mistakes planted in real websites](bench/README.md). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
-- Text lost in dark mode isn't part of the numbers above. On 88 real pages it raised no false alarm, and found nothing either.
-- Broken words are found in Latin, Cyrillic, Greek, Hebrew and Arabic script, not in scripts that may break anywhere, such as Chinese, or that write words without spaces, such as Thai.
-
-## Development
-
-```bash
-npm install
-npm run typecheck
-npm test
-```
-
-Every check has a page it must find something on and pages it must leave alone, in [`test/checks.test.ts`](./test/checks.test.ts).
+The most useful report is a page where layoutsnag is wrong. [Open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width, or see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](LICENSE)

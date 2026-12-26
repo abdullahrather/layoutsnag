@@ -16,6 +16,15 @@ I broke real websites in random places, 1,837 times in all, and counted what lay
 
 The same pages as they are gave 26 findings, which I looked at one by one. 24 are real mistakes. The other two didn't show up a second time; one was a picture whose download had failed. A first run on this list also showed that layoutsnag didn't wait long enough for pictures. That was corrected before these numbers were taken; the checks themselves stayed as they were. The check itself takes about 90 ms per page and width; the rest is loading. Twelve pages of a site at three widths took 7 to 12 seconds on my laptop. Websites change, so your numbers will differ a little.
 
+## Limits
+
+- It checks a page as it is right after loading. Menus are opened with `--menus`, but only those that say that they are one.
+- Some sign-ins, such as Google's, refuse a browser that a program has opened. Then `--login` can't help.
+- Some sites show a check for robots instead of the page. layoutsnag says so where it recognises it; the page's title in the output shows what was really checked.
+- It can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
+- Text lost in dark mode isn't part of the numbers on this page. On 88 real pages it raised no false alarm, and found nothing either.
+- Broken words are found in Latin, Cyrillic, Greek, Hebrew and Arabic script, not in scripts that may break anywhere, such as Chinese, or that write words without spaces, such as Thai.
+
 ## How this is measured
 
 ```bash
