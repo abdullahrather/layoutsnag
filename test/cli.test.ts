@@ -184,6 +184,25 @@ printf '%s\n' '\\wsl.localhost\Ubuntu\home\ada\my report\index.html'
     }
   });
 
+  test('reads the sitemap of a site on this computer, although it names the public address', async () => {
+    const files: Record<string, string> = {
+      '/robots.txt': 'Sitemap: https://live.example/index.xml',
+      '/index.xml': '<sitemapindex><sitemap><loc>https://live.example/pages.xml</loc></sitemap></sitemapindex>',
+      '/pages.xml': '<urlset><url><loc>https://live.example/new-page</loc></url></urlset>',
+    };
+    const local = createServer((request, response) => {
+      if (!files[request.url!]) response.writeHead(404);
+      response.end(files[request.url!]);
+    });
+    await new Promise<void>((resolve) => local.listen(0, '127.0.0.1', resolve));
+    const address = `http://127.0.0.1:${(local.address() as AddressInfo).port}`;
+    try {
+      assert.deepEqual((await pagesOfSite(address, 5)).pages, [`${address}/new-page`]);
+    } finally {
+      local.close();
+    }
+  });
+
   test('says when there is no sitemap', async () => {
     const { code, text } = await run(`${base}/nowhere`, '--site');
     assert.equal(code, 2);

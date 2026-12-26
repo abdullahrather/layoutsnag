@@ -19,7 +19,9 @@ export async function pagesOfSite(address: string, limit: number, live?: string)
     const file = queue.shift()!;
     if (read.has(file)) continue;
     read.add(file);
-    const xml = await fetchText(file);
+    // The sitemap of the live site doesn't know the pages that are new in this one.
+    const own = toOwnHost(new URL(file), start, live)?.href;
+    const xml = (own && own !== file ? await fetchText(own) : undefined) ?? (await fetchText(file));
     if (!xml) continue;
     const places = [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/g)].map((m) => m[1]!.replaceAll('&amp;', '&'));
     if (/<sitemapindex[\s>]/.test(xml)) queue.push(...places.filter((place) => URL.canParse(place)));
@@ -42,16 +44,20 @@ async function sitemapsOf(start: URL): Promise<string[]> {
 
 function onSite(place: string, start: URL, live?: string): string | undefined {
   if (!URL.canParse(place)) return;
-  let page = new URL(place);
-  if (!/^https?:$/.test(page.protocol)) return;
-  if (!sameHost(page, start)) {
-    // A site that runs on this computer usually lists its public addresses.
-    if (!(live && sameHost(page, new URL(live))) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(start.hostname)) return;
-    page = new URL(page.pathname + page.search, start);
-  }
+  const page = toOwnHost(new URL(place), start, live);
+  if (!page) return;
   const folder = start.pathname.replace(/\/$/, '');
   if (page.pathname !== folder && !page.pathname.startsWith(`${folder}/`)) return;
   return page.href;
+}
+
+/** The address on the host that is checked, or nothing if it belongs to another site. */
+function toOwnHost(url: URL, start: URL, live?: string): URL | undefined {
+  if (!/^https?:$/.test(url.protocol)) return undefined;
+  if (sameHost(url, start)) return url;
+  // A site that runs on this computer usually lists its public addresses.
+  if ((live && sameHost(url, new URL(live))) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(start.hostname)) return new URL(url.pathname + url.search, start);
+  return undefined;
 }
 
 export function sameHost(a: URL, b: URL): boolean {
