@@ -34,3 +34,42 @@ jobs:
         run: |
           npm pack --pack-destination "$RUNNER_TEMP"
           cd "$RUNNER_TEMP" && npm init -y && npm install ./layoutsnag-*.tgz && npx layoutsnag --help
+
+  action:
+    name: The action on a page (${{ matrix.node || 'the Node of the runner' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        node: ['', 20]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        if: matrix.node
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Serve a page with one problem, and one without
+        run: |
+          mkdir -p "$RUNNER_TEMP/new" "$RUNNER_TEMP/old"
+          echo '<!doctype html><title>Before</title><p>Hello</p>' > "$RUNNER_TEMP/old/index.html"
+          echo '<!doctype html><title>After</title><p style="width:50px;overflow-wrap:anywhere">Accepted</p>' > "$RUNNER_TEMP/new/index.html"
+          python3 -m http.server 8001 -d "$RUNNER_TEMP/old" &
+          python3 -m http.server 8002 -d "$RUNNER_TEMP/new" &
+          sleep 2
+      - name: Finds the new problem
+        id: new
+        continue-on-error: true
+        uses: ./
+        with:
+          urls: localhost:8002
+          compare: localhost:8001
+          report-name: new-problem-${{ matrix.node }}
+      - name: Has nothing to say when nothing changed
+        uses: ./
+        with:
+          urls: localhost:8002
+          compare: localhost:8002
+          report-name: nothing-new-${{ matrix.node }}
+      - name: The first one failed as it should
+        if: steps.new.outcome != 'failure'
+        run: exit 1

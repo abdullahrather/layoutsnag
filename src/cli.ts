@@ -3,9 +3,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, styleText } from 'node:util';
-import { checkPage, findLanguage, openBrowser, sameProblem, type PageResult } from './browser.ts';
-import { atWidths, count, htmlReport, kindNames, repeatedText } from './report.ts';
-import { pagesOfSite } from './sitemap.ts';
+import { checkPage, findLanguage, openBrowser, sameProblem, type Finding, type PageResult } from './browser.ts';
+import { atWidths, count, htmlReport, kindNames, notComparedText, repeatedText } from './report.ts';
+import { pagesOfSite, sameHost } from './sitemap.ts';
 
 const help = `Finds broken layouts on any website.
 
@@ -14,6 +14,7 @@ const help = `Finds broken layouts on any website.
   --site              Checks the pages in the site's sitemap, at or below the address
   --limit <number>    The most pages to take from a sitemap (default: 25)
   --languages <list>  Checks the pages in these languages, such as de,fr
+  --compare <address> Leaves out the problems that the same page at this address has too
   --widths <list>     Screen widths in pixels (default: 360,768,1280)
   --out <folder>      Where the report goes (default: layoutsnag-report)
   --help              Shows this
@@ -51,6 +52,15 @@ function toLimit(text: string): number {
   return limit;
 }
 
+/** The page with the same path at another address. */
+function samePage(url: string, other: string): string {
+  const { pathname, search } = new URL(url);
+  return new URL(pathname + search, other).href;
+}
+
+/** The same problem, seen at every width it is seen at now. At one more width, it is new there. */
+const coveredBy = (now: Finding, before: Finding) => sameProblem(now, before) && now.widths.every((w) => before.widths.includes(w));
+
 /** Takes out what an earlier page has too, and notes it there. */
 function joinWithEarlier(result: PageResult, earlier: PageResult[]) {
   const before = result.findings.length;
@@ -66,6 +76,7 @@ function print(result: PageResult) {
   const language = result.language ? ` (${result.language})` : '';
   console.log(`\n${styleText('bold', result.url)}${language}${result.title ? styleText('dim', `  ${result.title}`) : ''}`);
   for (const { widths, message } of result.errors) console.log(styleText('red', `  Not checked at ${atWidths(widths)}: ${message}`));
+  if (result.notCompared && result.findings.length) console.log(styleText('yellow', `  ${notComparedText(result.notCompared)}`));
   if (result.repeated) console.log(styleText('dim', `  ${repeatedText(result.repeated)}`));
   if (!result.findings.length && !result.errors.length && !result.repeated) console.log(styleText('green', '  Nothing found.'));
   for (const f of result.findings) {
@@ -84,6 +95,7 @@ async function main(): Promise<number> {
         site: { type: 'boolean', default: false },
         limit: { type: 'string', default: '25' },
         languages: { type: 'string' },
+        compare: { type: 'string' },
         widths: { type: 'string', default: '360,768,1280' },
         out: { type: 'string', default: 'layoutsnag-report' },
         help: { type: 'boolean', default: false },
@@ -103,10 +115,12 @@ async function main(): Promise<number> {
   const languages = values.languages === undefined ? [undefined] : toLanguages(values.languages);
   const limit = toLimit(values.limit);
 
+  const compare = values.compare === undefined ? undefined : toUrl(values.compare);
+
   if (values.site) {
     const pages: string[] = [];
     for (const url of urls) {
-      const site = await pagesOfSite(url, limit);
+      const site = await pagesOfSite(url, limit, compare);
       if (!site.listed) throw new Error(`No sitemap with pages at or below ${url} found.`);
       console.log(`${url} lists ${count(site.listed, 'page')}${site.pages.length < site.listed ? `. Checking ${site.pages.length} of them, spread over the list; --limit takes more` : ''}.`);
       pages.push(...site.pages);
@@ -123,13 +137,21 @@ async function main(): Promise<number> {
       if (language) {
         const version = await findLanguage(browser, url, language);
         if (version.error) return { url, language, title: '', findings: [], repeated: 0, errors: [{ widths, message: version.error }] };
-        url = version.url;
+        // A preview usually links to the translations of the live site. Its own are meant.
+        url = compare && sameHost(new URL(version.url), new URL(compare)) ? samePage(version.url, url) : version.url;
       }
       // In a sitemap, several pages can lead to the same page in another language.
       const key = `${language} ${url}`;
       if (started.has(key)) return;
       started.add(key);
-      return checkPage(browser, url, widths, language);
+      const [result, old] = await Promise.all([
+        checkPage(browser, url, widths, language),
+        compare && checkPage(browser, samePage(url, compare), widths, language),
+      ]);
+      // A page that isn't there yet, or can't be checked, has nothing to compare with: then everything is told.
+      if (old) result.notCompared = old.errors[0]?.message;
+      if (old) result.findings = result.findings.filter((finding) => !old.findings.some((f) => coveredBy(finding, f)));
+      return result;
     };
     // Three pages at a time, told in the order they were asked for.
     const running: Promise<PageResult | undefined>[] = [];
@@ -151,7 +173,7 @@ async function main(): Promise<number> {
   const file = join(values.out, 'index.html');
   await writeFile(file, htmlReport(results, widths));
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
-  console.log(`\n${count(total, 'problem')} on ${count(results.length, 'page')}. Report: ${pathToFileURL(file).href}`);
+  console.log(`\n${count(total, compare ? 'new problem' : 'problem')} on ${count(results.length, 'page')}. Report: ${pathToFileURL(file).href}`);
   if (results.some((r) => r.errors.length)) return 2;
   return total ? 1 : 0;
 }

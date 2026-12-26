@@ -8,8 +8,9 @@ export interface Site {
   listed: number;
 }
 
-/** The pages a site lists in its sitemap, at or below the address. Of more than `limit`, a selection from the whole list. */
-export async function pagesOfSite(address: string, limit: number): Promise<Site> {
+/** The pages a site lists in its sitemap, at or below the address. Of more than `limit`, a selection from the whole list.
+ * A preview usually lists the addresses of the live site; with `live`, these count as its own. */
+export async function pagesOfSite(address: string, limit: number, live?: string): Promise<Site> {
   const start = new URL(address);
   const queue = await sitemapsOf(start);
   const read = new Set<string>();
@@ -23,7 +24,7 @@ export async function pagesOfSite(address: string, limit: number): Promise<Site>
     const places = [...xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]]+?)\s*(?:\]\]>)?\s*<\/loc>/g)].map((m) => m[1]!.replaceAll('&amp;', '&'));
     if (/<sitemapindex[\s>]/.test(xml)) queue.push(...places.filter((place) => URL.canParse(place)));
     else for (const place of places) {
-      const page = onSite(place, start);
+      const page = onSite(place, start, live);
       if (page) pages.add(page);
     }
   }
@@ -38,19 +39,22 @@ async function sitemapsOf(start: URL): Promise<string[]> {
   return [...named, new URL('/sitemap.xml', start).href].slice(0, named.length || 1);
 }
 
-function onSite(place: string, start: URL): string | undefined {
+function onSite(place: string, start: URL, live?: string): string | undefined {
   if (!URL.canParse(place)) return;
   let page = new URL(place);
   if (!/^https?:$/.test(page.protocol)) return;
-  const host = (url: URL) => url.host.replace(/^www\./, '');
-  if (host(page) !== host(start)) {
+  if (!sameHost(page, start)) {
     // A site that runs on this computer usually lists its public addresses.
-    if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(start.hostname)) return;
+    if (!(live && sameHost(page, new URL(live))) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(start.hostname)) return;
     page = new URL(page.pathname + page.search, start);
   }
   const folder = start.pathname.replace(/\/$/, '');
   if (page.pathname !== folder && !page.pathname.startsWith(`${folder}/`)) return;
   return page.href;
+}
+
+export function sameHost(a: URL, b: URL): boolean {
+  return a.host.replace(/^www\./, '') === b.host.replace(/^www\./, '');
 }
 
 async function fetchText(url: string): Promise<string | undefined> {

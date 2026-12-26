@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { pagesOfSite } from '../src/sitemap.ts';
 
 const pages: Record<string, string> = {
   '/good': '<title>Good page</title><p>Hello</p>',
@@ -20,6 +21,7 @@ const pages: Record<string, string> = {
   '/index.xml': '<sitemapindex><sitemap><loc>http://HOST/pages.xml</loc></sitemap></sitemapindex>',
   '/pages.xml': `<urlset>${['shop', 'shop/a?x=1&amp;y=2', 'shop/b', 'shopping'].map((p) => `<url><loc>https://shop.example/${p}</loc></url>`).join('')}
     <url><loc>file:///etc/passwd</loc></url></urlset>`,
+  '/preview': '<html lang="en"><title>Preview</title><link rel="alternate" hreflang="de" href="http://live.example/de"><p>Hello</p>',
   '/en': `<html lang="en"><title>English</title><link rel="alternate" hreflang="de-DE" href="/de"><link rel="alternate" hreflang="fr" href="file:///etc/passwd"><p>Hello</p>`,
   '/de': '<html lang="de"><title>Deutsch</title><p>Hallo</p>',
 };
@@ -124,6 +126,32 @@ test('finds the page in other languages', async () => {
   assert.match(text, /\/follows \(de\)\n {2}Not checked at 800 px: No version in “de” found: the page is in “en”/);
   assert.match(text, /\/en \(fr\)\n {2}Not checked/); // a link to a file is not followed
   assert.doesNotMatch(text, /passwd/);
+});
+
+test('leaves out what the page to compare with has too', async () => {
+  // Another server with the page as it was: the word is broken there already, the wide box is new.
+  const old = createServer((request, response) => {
+    response.writeHead(request.url === '/bad' ? 200 : 404, { 'content-type': 'text/html' });
+    response.end('<!doctype html><meta name="viewport" content="width=device-width"><div style="width:50px;overflow-wrap:anywhere">Accepted</div>');
+  });
+  await new Promise<void>((resolve) => old.listen(0, '127.0.0.1', resolve));
+  const address = `127.0.0.1:${(old.address() as AddressInfo).port}`;
+  try {
+    const { code, text } = await run(`${base}/bad`, `${base}/shop`, '--compare', address, '--widths', '360', '--out', join(out, 'compare'));
+    assert.equal(code, 1, text);
+    assert.match(text, /Page scrolls sideways/);
+    assert.match(text, /\/shop {2}Shop\n {2}Not compared, so old problems are among these: The server answered 404\.\n {2}Word broken/);
+    assert.match(text, /2 new problems on 2 pages\./);
+  } finally {
+    old.close();
+  }
+});
+
+test('stays on the preview when its links lead to the live site', async () => {
+  const { text } = await run(`${base}/preview`, '--compare', 'http://live.example', '--languages', 'de', '--widths', '360', '--out', join(out, 'preview'));
+  assert.match(text, /127\.0\.0\.1:\d+\/de \(de\) {2}Deutsch/);
+  const { pages } = await pagesOfSite(`http://${base}/shop/b`, 9, 'https://shop.example');
+  assert.deepEqual(pages, [`http://${base}/shop/b`]);
 });
 
 test('explains wrong input', async () => {
