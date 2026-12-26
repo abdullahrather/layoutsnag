@@ -36,6 +36,8 @@ export function plant([mistake, seed]: [Mistake, number]): Planted | undefined {
     return [...range.getClientRects()].find((r) => r.width > 4 && r.height > 4) ?? element.getBoundingClientRect();
   };
   const moves = (element: Element | null): boolean => !!element && (element.getAnimations().some((a) => a.playState === 'running') || moves(element.parentElement));
+  // Where a page can be scrolled sideways already, moving one more thing there breaks nothing.
+  if (/off-the-screen|control-off-screen/.test(mistake) && document.documentElement.scrollWidth > innerWidth + 2) return undefined;
   const candidates = [...document.body.querySelectorAll<HTMLElement>('*')].filter((e) => {
     if (e.childNodes.length !== 1 || e.firstChild!.nodeType !== 3 || e.closest('svg,script,style,noscript,pre,code,select,textarea')) return false;
     const box = e.getBoundingClientRect();

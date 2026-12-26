@@ -193,8 +193,9 @@ export async function findInMenus(page: Page, url: string, width: number): Promi
       });
       // Under a cookie banner, a visitor would have to close that first. A click by script gets through. On a slow
       // computer, a click can have arrived although it wasn't confirmed in time, and a second one would close the menu.
-      await opener?.click({ timeout: 700 }).catch(() =>
-        opener.evaluate((element) => {
+      await opener?.click({ timeout: 1500 }).catch(() =>
+        opener.evaluate(async (element) => {
+          await new Promise((resolve) => setTimeout(resolve, 200));
           if (!element.hasAttribute('data-layoutsnag-clicked')) (element as HTMLElement).click();
         }),
       );
@@ -317,22 +318,38 @@ function refuseErrorPage(response: Response | null) {
 }
 
 export async function open(page: Page, url: string) {
-  const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
   refuseErrorPage(response);
-  // A phone shows a page that isn't made for phones as wide as on a computer. Firefox has to be told.
+  // One file that never arrives, often an advert, must not keep the whole page from being checked.
+  await page.waitForLoadState('load', { timeout: 20_000 }).catch(() =>
+    page.evaluate(() => {
+      for (const image of document.images) if (!image.complete) image.setAttribute('data-layoutsnag-unfinished', image.src);
+      stop();
+    }),
+  );
+  // Phones and tablets show a page as wide as it asks for, or as on a computer if it doesn't say, and zoom out. Only the phone mode of Chromium and WebKit knows that.
   const size = page.viewportSize();
-  if (size && size.width < 600 && page.context().browser()?.browserType().name() === 'firefox' && !(await page.evaluate(() => !!document.querySelector('meta[name=viewport]'))))
-    await page.setViewportSize({ width: 980, height: Math.round((980 / size.width) * size.height) });
+  const zooms = size && size.width < 1000 && (size.width >= 600 || page.context().browser()?.browserType().name() === 'firefox');
+  const asked = zooms ? await page.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name=viewport]')?.content ?? 'width=980') : '';
+  const wanted = Number(/\bwidth\s*=\s*(\d+)/.exec(asked)?.[1]);
+  if (size && wanted > size.width) await page.setViewportSize({ width: wanted, height: Math.round((wanted / size.width) * size.height) });
   await page.evaluate(async () => {
     // Phones zoom out when a page is too wide, which would make the pictures tiny.
     const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
     if (viewport && !/minimum-scale/.test(viewport.content)) viewport.content += ',minimum-scale=1';
-    await document.fonts.ready;
+    // Safari's engine waits for ever for a font that never arrives.
+    await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))]);
     // Scroll through once, for everything that only loads when it comes into view.
     for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 15_000); y += innerHeight) {
       scrollTo({ top: y, behavior: 'instant' });
       await new Promise((resolve) => setTimeout(resolve, 60));
     }
+    // Without its pictures, a page can look broken that isn't.
+    const isOnItsWay = (image: HTMLImageElement) => {
+      const box = image.getBoundingClientRect();
+      return !image.complete && image.checkVisibility() && box.left < innerWidth && box.right > 0 && box.top + scrollY < 15_000;
+    };
+    for (let i = 0; i < 50 && [...document.images].some(isOnItsWay); i++) await new Promise((resolve) => setTimeout(resolve, 100));
     scrollTo({ top: 0, behavior: 'instant' });
   });
   await page.waitForTimeout(500);
