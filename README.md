@@ -30,7 +30,7 @@ The report is one HTML file with all pictures inside. The shop is made up.
 - **Finds [ten kinds of problems](docs/problems.md):** pages that scroll sideways, broken words, text that is cut off or outside its box, buttons nobody can click, missing pictures, text lost in dark mode and more.
 - **Leaves alone what is done on purpose,** such as sliders, "…" and hyphenated words. For the rest there are [exceptions](docs/settings.md).
 - **Checks whole sites:** the pages of a sitemap, other languages, menus, and pages behind a sign-in.
-- **Fits into your work:** a [GitHub Action](docs/pull-requests.md) that tells only what is new in a pull request, and a [function for Playwright tests](docs/playwright.md).
+- **Fits into your work:** a [GitHub Action](https://github.com/marketplace/actions/layoutsnag) that tells only what is new in a pull request, and a [function for Playwright tests](docs/playwright.md).
 - **Is measured:** it found 96 % of 1,837 mistakes planted in real websites that had not been used while writing the checks. [The numbers and the limits](bench/README.md)
 
 ## Use
@@ -45,6 +45,17 @@ npx layoutsnag example.com --languages de,fr    # the German and French versions
 ```
 
 It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI. [All options](docs/options.md)
+
+In a pull request, the action compares the preview with the live site and reports only what is new:
+
+```yaml
+- uses: abdullahrather/layoutsnag@v1
+  with:
+    urls: localhost:3000
+    compare: https://example.com
+```
+
+[The whole workflow, with a comment on the pull request](docs/pull-requests.md)
 
 ## Contributing
 
