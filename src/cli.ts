@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, styleText } from 'node:util';
-import { checkPage, findLanguage, openBrowser, sameProblem, type Finding, type PageResult } from './browser.ts';
+import { browserNames, checkPage, findLanguage, openBrowser, sameProblem, type BrowserName, type Finding, type PageResult } from './browser.ts';
 import { atWidths, count, htmlReport, kindNames, notComparedText, repeatedText } from './report.ts';
 import { pagesOfSite, sameHost } from './sitemap.ts';
 
@@ -17,6 +17,7 @@ const help = `Finds broken layouts on any website.
   --compare <address> Leaves out the problems that the same page at this address has too
   --widths <list>     Screen widths in pixels (default: 360,768,1280)
   --text-size <size>  The visitor's text size in percent, such as 200 (default: 100)
+  --browser <name>    chromium, firefox or webkit, the engine of Safari (default: chromium)
   --out <folder>      Where the report goes (default: layoutsnag-report)
   --help              Shows this
 
@@ -51,6 +52,12 @@ function toTextSize(text: string): number {
   const percent = Number(text);
   if (!Number.isInteger(percent) || percent < 50 || percent > 400) throw new UsageError(`Not a text size between 50 and 400 percent: ${text}`);
   return percent;
+}
+
+function toBrowser(name: string): BrowserName {
+  const browser = browserNames.find((known) => known === name);
+  if (!browser) throw new UsageError(`Not one of ${browserNames.join(', ')}: ${name}`);
+  return browser;
 }
 
 function toLimit(text: string): number {
@@ -105,6 +112,7 @@ async function main(): Promise<number> {
         compare: { type: 'string' },
         widths: { type: 'string', default: '360,768,1280' },
         'text-size': { type: 'string', default: '100' },
+        browser: { type: 'string', default: 'chromium' },
         out: { type: 'string', default: 'layoutsnag-report' },
         help: { type: 'boolean', default: false },
       },
@@ -122,6 +130,8 @@ async function main(): Promise<number> {
   const widths = toWidths(values.widths);
   const languages = values.languages === undefined ? [undefined] : toLanguages(values.languages);
   const textSize = toTextSize(values['text-size']);
+  const browserName = toBrowser(values.browser);
+  if (browserName === 'webkit' && textSize !== 100) throw new UsageError('The text size can only be set in chromium and firefox.');
   const limit = toLimit(values.limit);
 
   const compare = values.compare === undefined ? undefined : toUrl(values.compare);
@@ -138,7 +148,7 @@ async function main(): Promise<number> {
   }
 
   const jobs = urls.flatMap((url) => languages.map((language) => ({ url, language })));
-  const browser = await openBrowser();
+  const browser = await openBrowser(browserName, textSize);
   const results: PageResult[] = [];
   try {
     const started = new Set<string>();
@@ -154,8 +164,8 @@ async function main(): Promise<number> {
       if (started.has(key)) return;
       started.add(key);
       const [result, old] = await Promise.all([
-        checkPage(browser, url, widths, { language, textSize }),
-        compare && checkPage(browser, samePage(url, compare), widths, { language, textSize }),
+        checkPage(browser, url, widths, language),
+        compare && checkPage(browser, samePage(url, compare), widths, language),
       ]);
       // A page that isn't there yet, or can't be checked, has nothing to compare with: then everything is told.
       if (old) result.notCompared = old.errors[0]?.message;
@@ -180,7 +190,7 @@ async function main(): Promise<number> {
 
   await mkdir(values.out, { recursive: true });
   const file = join(values.out, 'index.html');
-  await writeFile(file, htmlReport(results, widths, textSize));
+  await writeFile(file, htmlReport(results, widths, { browser: browserName, textSize }));
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
   console.log(`\n${count(total, compare ? 'new problem' : 'problem')} on ${count(results.length, 'page')}. Report: ${pathToFileURL(file).href}`);
   if (results.some((r) => r.errors.length)) return 2;
