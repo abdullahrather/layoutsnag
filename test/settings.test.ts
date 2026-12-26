@@ -144,6 +144,25 @@ describe('with settings', { concurrency: 4 }, () => {
     }
   });
 
+  test('with menus: a click that arrives late does not close the menu again', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.exposeFunction('clickLate', () => page.mouse.click(20, 20));
+      await page.setContent(`<div id="cover" style="position:fixed;inset:0;z-index:1"></div>
+        <button aria-expanded="false" style="position:absolute;left:0;top:0;width:90px;height:40px">Menu</button>
+        <nav id="m" hidden style="margin-top:60px;width:50px;overflow-wrap:anywhere">Accepted</nav>
+        <script>document.querySelector('button').onclick = (event) => {
+          m.hidden = !m.hidden;
+          cover.remove();
+          if (!event.isTrusted) clickLate();
+        }</script>`);
+      const findings = await findInMenus(page, 'about:blank', 360);
+      assert.deepEqual(findings.map((f) => `${f.kind}: ${f.text}`), ['broken-word: Accepted']);
+    } finally {
+      await page.close();
+    }
+  });
+
   for (const [name, [, problems]] of Object.entries(opened)) {
     test(`with menus: ${name}`, async () => {
       const path = `/${encodeURIComponent(name)}`;
