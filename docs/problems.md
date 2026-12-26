@@ -2,6 +2,19 @@
 
 The names in brackets are those in `results.json` and in [exceptions](settings.md#exceptions).
 
+| Problem | Example |
+| --- | --- |
+| Page scrolls sideways | A table is wider than the phone, and the whole page moves |
+| Word broken in the middle | A button says "Accepte" and, on the next line, "d" |
+| Text cut off | The end of a label is hidden, without "…" |
+| Text outside its box | A long German word sticks out of its card |
+| Texts on top of each other | A badge covers the title |
+| Button or link is covered | Something invisible lies over "Buy", so clicks don't reach it |
+| Button or link off the screen | The menu button is past the edge, where nobody can scroll to |
+| Picture is distorted | A logo is squeezed to fit its place |
+| Picture is missing | The file is gone, or isn't a picture |
+| Text is lost in dark mode | The page turns dark with the device, but a heading stays black |
+
 ## Page scrolls sideways
 
 `sideways-scroll`: Something is wider than the screen, and the whole page moves with it. The report shows the outermost element that is too wide.
