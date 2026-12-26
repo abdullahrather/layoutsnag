@@ -80,9 +80,29 @@ npx layoutsnag example.com --text-size 200          # for visitors who read with
 | `--browser` | `chromium` | `chromium`, `firefox`, or `webkit`, which is the engine of Safari. The last two need `npx playwright-core install firefox` or `webkit` once |
 | `--out` | `layoutsnag-report` | Folder for the report, one HTML file with everything in it |
 
+The folder also holds `results.json`, the same as data for other programs.
+
 It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI.
 
 Translations are where layouts break most easily: a German word can be twice as long as the English one it replaces.
+
+## Settings and exceptions
+
+What you would type every time can stand in `layoutsnag.json`, in the folder where you run `npx layoutsnag`. The names are those of the options above.
+
+```json
+{
+  "pages": ["localhost:3000", "localhost:3000/pricing"],
+  "widths": [320, 768, 1440],
+  "languages": ["de", "fr"],
+  "ignore": [
+    { "kind": "overlapping-text", "where": "* > span.badge", "reason": "The badge lies on the title on purpose" },
+    { "page": "/legacy/*" }
+  ]
+}
+```
+
+A problem is left out if everything in an exception fits; `*` stands for any text. Copy `kind`, `where` and `text` from `results.json`. The output says how many were left out, and which exceptions fit nothing any more.
 
 ## In pull requests
 
@@ -103,7 +123,7 @@ jobs:
           languages: de,fr
 ```
 
-It takes the same options as the command: `site`, `limit`, `languages`, `widths`, `session`, `menus`, `text-size`, `browser` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
+It reads `layoutsnag.json` in your repository, and takes the same options as the command: `site`, `limit`, `languages`, `widths`, `session`, `menus`, `text-size`, `browser` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
 
 You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. To keep layoutsnag in a project, run `npm install --save-dev layoutsnag`.
 

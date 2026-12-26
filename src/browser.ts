@@ -24,6 +24,8 @@ export interface PageResult {
   findings: Finding[];
   /** How many more it has that an earlier page has too, and that are only told there. */
   repeated: number;
+  /** How many more it has that the settings leave out. */
+  ignored: number;
   /** Why there was nothing to compare it with. */
   notCompared?: string;
   /** Why the page couldn't be checked, at the widths where it couldn't. */
@@ -102,7 +104,7 @@ export async function checkPage(browser: Browser, url: string, widths: number[],
       return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, options) : first;
     }),
   );
-  const result: PageResult = { url, language: options.language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
+  const result: PageResult = { url, language: options.language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, ignored: 0, errors: [] };
   for (const { width, error, findings } of visits) {
     if (error) {
       const known = result.errors.find((e) => e.message === error);

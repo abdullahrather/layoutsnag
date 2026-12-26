@@ -14,10 +14,17 @@ export const kindNames: Record<Kind, string> = {
   'lost-in-dark': 'Text is lost in dark mode',
 };
 
+export interface SetUp {
+  widths: number[];
+  browser: BrowserName;
+  textSize: number;
+}
+
 const browserTitles: Record<BrowserName, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
 
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 export const repeatedText = (n: number) => `${count(n, 'problem')} that an earlier page has too.`;
+export const ignoredText = (n: number) => `${count(n, 'problem')} left out, as set in layoutsnag.json.`;
 export const notComparedText = (why: string) => `Not compared, so old problems are among these: ${why}`;
 export const atWidths = (widths: number[]) => `${widths.join(', ')} px`;
 
@@ -27,8 +34,12 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCode
 // The same drawing as assets/logo.svg, in the colours of the report.
 const logo = `<svg width="44" height="44" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" aria-hidden="true"><rect x="8" y="10" width="40" height="44" rx="8"/><path d="M19 24h17"/><path stroke="#F4502F" d="M19 39h38"/></svg>`;
 
+/** The same as data, for other programs. */
+export const jsonReport = (results: PageResult[], setUp: SetUp): string =>
+  JSON.stringify({ ...setUp, pages: results.map(({ findings, ...page }) => ({ ...page, problems: findings.map(({ picture, ...problem }) => problem) })) }, null, 2);
+
 /** The report as one HTML file that needs nothing else, so it can be sent or kept as it is. */
-export function htmlReport(results: PageResult[], widths: number[], { browser, textSize }: { browser: BrowserName; textSize: number }): string {
+export function htmlReport(results: PageResult[], { widths, browser, textSize }: SetUp): string {
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
   // On a whole site, the pages with something to see come first and the clean ones are only counted.
   const notable = results.length > 10 ? results.filter((r) => r.findings.length || r.errors.length) : results;
@@ -48,11 +59,12 @@ export function htmlReport(results: PageResult[], widths: number[], { browser, t
     );
     const errors = result.errors.map((e) => `<p class="error">Not checked at ${atWidths(e.widths)}: ${escape(e.message)}</p>`);
     const repeated = result.repeated ? `<p class="small">${repeatedText(result.repeated)}</p>` : '';
+    const ignored = result.ignored ? `<p class="small">${ignoredText(result.ignored)}</p>` : '';
     const clean = !cards.length && !errors.length && !repeated ? '<p class="clean">Nothing found.</p>' : '';
     return `<section>
 <h2>${escape(result.title || result.url)}</h2>
 <p class="small"><a href="${escape(result.url)}" rel="noreferrer">${escape(result.url)}</a>${result.language ? ` · ${escape(result.language)}` : ''}</p>
-${errors.join('\n')}${result.notCompared && cards.length ? `<p class="small">${escape(notComparedText(result.notCompared))}</p>` : ''}${repeated}${clean}
+${errors.join('\n')}${result.notCompared && cards.length ? `<p class="small">${escape(notComparedText(result.notCompared))}</p>` : ''}${repeated}${ignored}${clean}
 <div class="cards">
 ${cards.join('\n')}
 </div>

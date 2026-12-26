@@ -5,7 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs, styleText } from 'node:util';
 import { browserNames, checkPage, findLanguage, openBrowser, sameProblem, type BrowserName, type Finding, type PageResult } from './browser.ts';
 import { readSession, saveSession, signIn } from './login.ts';
-import { atWidths, count, htmlReport, kindNames, notComparedText, repeatedText } from './report.ts';
+import { atWidths, count, htmlReport, ignoredText, jsonReport, kindNames, notComparedText, repeatedText } from './report.ts';
+import { isException, readSettings, settingsFile } from './settings.ts';
 import { pagesOfSite, sameHost } from './sitemap.ts';
 
 const help = `Finds broken layouts on any website.
@@ -24,6 +25,8 @@ const help = `Finds broken layouts on any website.
   --browser <name>    chromium, firefox or webkit, the engine of Safari (default: chromium)
   --out <folder>      Where the report goes (default: layoutsnag-report)
   --help              Shows this
+
+The same can be set in layoutsnag.json, with problems to leave out.
 
 Ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked.
 `;
@@ -96,6 +99,7 @@ function print(result: PageResult) {
   for (const { widths, message } of result.errors) console.log(styleText('red', `  Not checked at ${atWidths(widths)}: ${message}`));
   if (result.notCompared && result.findings.length) console.log(styleText('yellow', `  ${notComparedText(result.notCompared)}`));
   if (result.repeated) console.log(styleText('dim', `  ${repeatedText(result.repeated)}`));
+  if (result.ignored) console.log(styleText('dim', `  ${ignoredText(result.ignored)}`));
   if (!result.findings.length && !result.errors.length && !result.repeated) console.log(styleText('green', '  Nothing found.'));
   for (const f of result.findings) {
     console.log(`  ${styleText('red', kindNames[f.kind])} ${styleText('dim', `at ${atWidths(f.widths)}`)}`);
@@ -104,36 +108,39 @@ function print(result: PageResult) {
   }
 }
 
+const options = {
+  site: { type: 'boolean' },
+  limit: { type: 'string' },
+  languages: { type: 'string' },
+  compare: { type: 'string' },
+  widths: { type: 'string' },
+  login: { type: 'boolean' },
+  session: { type: 'string' },
+  menus: { type: 'boolean' },
+  'text-size': { type: 'string' },
+  browser: { type: 'string' },
+  out: { type: 'string' },
+  help: { type: 'boolean' },
+} as const;
+const defaults = { limit: '25', widths: '360,768,1280', 'text-size': '100', browser: 'chromium', out: 'layoutsnag-report' };
+
 async function main(): Promise<number> {
   let input;
   try {
-    input = parseArgs({
-      allowPositionals: true,
-      options: {
-        site: { type: 'boolean', default: false },
-        limit: { type: 'string', default: '25' },
-        languages: { type: 'string' },
-        compare: { type: 'string' },
-        widths: { type: 'string', default: '360,768,1280' },
-        login: { type: 'boolean', default: false },
-        session: { type: 'string' },
-        menus: { type: 'boolean', default: false },
-        'text-size': { type: 'string', default: '100' },
-        browser: { type: 'string', default: 'chromium' },
-        out: { type: 'string', default: 'layoutsnag-report' },
-        help: { type: 'boolean', default: false },
-      },
-    });
+    input = parseArgs({ allowPositionals: true, options });
   } catch (error) {
     throw new UsageError((error as Error).message);
   }
-  const { values, positionals } = input;
-  if (values.help) {
+  if (input.values.help) {
     console.log(help);
     return 0;
   }
-  if (!positionals.length) throw new UsageError('Which page? For example: layoutsnag example.com');
-  let urls = [...new Set(positionals.map(toUrl))];
+  const settings = await readSettings(options);
+  // What the command says goes first, then the settings file.
+  const values = { ...defaults, ...(settings.options as typeof input.values), ...input.values };
+  const addresses = input.positionals.length ? input.positionals : settings.pages;
+  if (!addresses.length) throw new UsageError('Which page? For example: layoutsnag example.com');
+  let urls = [...new Set(addresses.map(toUrl))];
   const widths = toWidths(values.widths);
   const languages = values.languages === undefined ? [undefined] : toLanguages(values.languages);
   const textSize = toTextSize(values['text-size']);
@@ -161,12 +168,13 @@ async function main(): Promise<number> {
   const jobs = urls.flatMap((url) => languages.map((language) => ({ url, language })));
   const browser = await openBrowser(browserName, textSize);
   const results: PageResult[] = [];
+  const used = new Set<object>();
   try {
     const started = new Set<string>();
     const check = async ({ url, language }: (typeof jobs)[number]): Promise<PageResult | undefined> => {
       if (language) {
         const version = await findLanguage(browser, url, language, session);
-        if (version.error) return { url, language, title: '', findings: [], repeated: 0, errors: [{ widths, message: version.error }] };
+        if (version.error) return { url, language, title: '', findings: [], repeated: 0, ignored: 0, errors: [{ widths, message: version.error }] };
         // A preview usually links to the translations of the live site. Its own are meant.
         url = compare && sameHost(new URL(version.url), new URL(compare)) ? samePage(version.url, url) : version.url;
       }
@@ -191,6 +199,13 @@ async function main(): Promise<number> {
       }
       const result = await running[i];
       if (!result) continue;
+      const before = result.findings.length;
+      result.findings = result.findings.filter((finding) => {
+        const exception = settings.ignore.find((e) => isException(e, finding, result.url));
+        if (exception) used.add(exception);
+        return !exception;
+      });
+      result.ignored = before - result.findings.length;
       joinWithEarlier(result, results);
       print(result);
       results.push(result);
@@ -201,10 +216,14 @@ async function main(): Promise<number> {
 
   await mkdir(values.out, { recursive: true });
   const file = join(values.out, 'index.html');
-  await writeFile(file, htmlReport(results, widths, { browser: browserName, textSize }));
+  const setUp = { widths, browser: browserName, textSize };
+  await writeFile(file, htmlReport(results, setUp));
+  await writeFile(join(values.out, 'results.json'), jsonReport(results, setUp));
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
   console.log(`\n${count(total, compare ? 'new problem' : 'problem')} on ${count(results.length, 'page')}. Report: ${pathToFileURL(file).href}`);
   if (results.some((r) => r.errors.length)) return 2;
+  // Who asks for certain pages only doesn't expect to meet every exception.
+  for (const exception of input.positionals.length ? [] : settings.ignore) if (!used.has(exception)) console.log(styleText('dim', `Nothing fits this exception in ${settingsFile}: ${JSON.stringify(exception)}`));
   return total ? 1 : 0;
 }
 
