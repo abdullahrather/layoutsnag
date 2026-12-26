@@ -319,6 +319,10 @@ function refuseErrorPage(response: Response | null) {
 export async function open(page: Page, url: string) {
   const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
   refuseErrorPage(response);
+  // A phone shows a page that isn't made for phones as wide as on a computer. Firefox has to be told.
+  const size = page.viewportSize();
+  if (size && size.width < 600 && page.context().browser()?.browserType().name() === 'firefox' && !(await page.evaluate(() => !!document.querySelector('meta[name=viewport]'))))
+    await page.setViewportSize({ width: 980, height: Math.round((980 / size.width) * size.height) });
   await page.evaluate(async () => {
     // Phones zoom out when a page is too wide, which would make the pictures tiny.
     const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');

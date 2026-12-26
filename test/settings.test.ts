@@ -10,6 +10,7 @@ const pages: Record<string, string> = {
   '/heading': `<style>${darkPage}</style><h1 style="color:#111">Our prices</h1><p>Easy to read</p>`,
   '/card': '<style>:root { color-scheme: light dark }</style><p style="background:#fff">Text in a white card</p>',
   '/loads-again': `<style>${darkPage}</style><h1 style="color:#111">Our prices</h1><script>matchMedia('(prefers-color-scheme: dark)').onchange = () => location.reload()</script>`,
+  '/not-for-phones': '<div style="width:900px">Wide</div>',
   '/both': `<style>${darkPage}</style><h1>Our prices</h1>`,
   '/light-only': '<h1>Our prices</h1>',
   // The styles alone say that this is light on light.
@@ -53,7 +54,7 @@ let browser: Browser;
 before(async () => {
   server = createServer((request, response) => {
     response.setHeader('content-type', 'text/html');
-    response.end(`<!doctype html><meta name="viewport" content="width=device-width">${pages[request.url!] ?? ''}`);
+    response.end(`<!doctype html>${request.url === '/not-for-phones' ? '' : '<meta name="viewport" content="width=device-width">'}${pages[request.url!] ?? ''}`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   browser = await openBrowser(process.env.BROWSER as BrowserName);
@@ -130,6 +131,8 @@ describe('with settings', { concurrency: 4 }, () => {
       await context.close();
     }
   });
+
+  test('shows a page that is not made for phones as wide as on a computer', async () => assert.deepEqual(await kindsAt('/not-for-phones'), []));
 
   test('finds what breaks with larger text', { skip: process.env.BROWSER === 'webkit' }, async () => {
     assert.deepEqual(await kindsAt('/button'), []);
