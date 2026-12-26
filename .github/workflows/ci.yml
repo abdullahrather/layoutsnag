@@ -89,7 +89,7 @@ jobs:
         uses: ./
         with:
           urls: localhost:8002
-          compare: localhost:8001
+          compare: localhost:8002
           report-name: new-problem-${{ matrix.node }}
           comment: true
       - name: Takes the pages and exceptions of the repository
