@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline/promises';
 import type { BrowserContext } from 'playwright-core';
 import { openBrowser, type BrowserName } from './browser.ts';
@@ -16,8 +16,15 @@ export async function signIn(url: string, name: BrowserName): Promise<Session> {
     const closed = new Promise<never>((_, reject) => {
       page.on('close', () => reject(new Error('The window was closed before you pressed Enter here.')));
     });
-    await page.goto(url, { waitUntil: 'commit' });
-    await Promise.race([terminal.question('Sign in in the window that has just opened. Then press Enter here, with the window still open. '), closed]);
+    const signedIn = async () => {
+      await page.goto(url, { waitUntil: 'commit' }).catch(async (error) => {
+        // A closed window ends the loading a moment before it is known to be closed.
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        throw error;
+      });
+      await terminal.question('Sign in in the window that has just opened. Then press Enter here, with the window still open. ');
+    };
+    await Promise.race([closed, signedIn()]);
     return await context.storageState({ indexedDB: true });
   } finally {
     terminal.close();
@@ -36,4 +43,13 @@ export async function readSession(file: string): Promise<Session> {
 }
 
 /** Whoever has this file is signed in, so nobody else on this computer may read it. */
-export const saveSession = (file: string, session: Session) => writeFile(file, JSON.stringify(session), { mode: 0o600 });
+export async function saveSession(file: string, session: Session) {
+  const handle = await open(file, 'w', 0o600);
+  try {
+    // The mode above is only for a new file.
+    await handle.chmod(0o600);
+    await handle.writeFile(JSON.stringify(session));
+  } finally {
+    await handle.close();
+  }
+}
