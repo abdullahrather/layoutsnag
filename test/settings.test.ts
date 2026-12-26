@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
-import type { Browser } from 'playwright-core';
-import { checkPage, findLostInDark, openBrowser, type BrowserName } from '../src/browser.ts';
+import type { Browser, ElementHandle, JSHandle } from 'playwright-core';
+import { checkPage, findInMenus, findLostInDark, openBrowser, type BrowserName } from '../src/browser.ts';
 
 const darkPage = '@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }';
 const pages: Record<string, string> = {
@@ -104,6 +104,28 @@ describe('with settings', { concurrency: 4 }, () => {
         return evaluate.apply(page, args);
       }) as typeof evaluate;
       assert.deepEqual((await findLostInDark(page, url, 1280)).map((f) => f.text), ['Our prices']);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test('does not click a second time when the first click was only slow', async () => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 780 } });
+    const page = await context.newPage();
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/${encodeURIComponent('a menu')}`;
+      await page.goto(url);
+      const { evaluateHandle } = page;
+      page.evaluateHandle = (async (...args: Parameters<typeof evaluateHandle>) => {
+        const opener = (await (evaluateHandle as (...args: unknown[]) => Promise<JSHandle>).apply(page, args)).asElement() as ElementHandle<HTMLElement>;
+        const click = opener.click.bind(opener);
+        opener.click = async () => {
+          await click();
+          throw new Error('Timeout 700ms exceeded.');
+        };
+        return opener;
+      }) as typeof evaluateHandle;
+      assert.deepEqual((await findInMenus(page, url, 360)).map((f) => f.text), ['Accepted']);
     } finally {
       await context.close();
     }

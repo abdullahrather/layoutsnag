@@ -187,8 +187,17 @@ export async function findInMenus(page: Page, url: string, width: number): Promi
   for (const [index, name] of openers.entries()) {
     const click = async () => {
       const opener = (await page.evaluateHandle((index) => (window as unknown as { layoutsnagOpeners: Element[] }).layoutsnagOpeners[index]!, index)).asElement();
-      // Under a cookie banner, a visitor would have to close that first. A click by script gets through.
-      await opener?.click({ timeout: 700 }).catch(() => opener.evaluate((element) => (element as HTMLElement).click()));
+      await opener?.evaluate((element) => {
+        element.removeAttribute('data-layoutsnag-clicked');
+        element.addEventListener('click', () => element.setAttribute('data-layoutsnag-clicked', ''), { once: true, capture: true });
+      });
+      // Under a cookie banner, a visitor would have to close that first. A click by script gets through. On a slow
+      // computer, a click can have arrived although it wasn't confirmed in time, and a second one would close the menu.
+      await opener?.click({ timeout: 700 }).catch(() =>
+        opener.evaluate((element) => {
+          if (!element.hasAttribute('data-layoutsnag-clicked')) (element as HTMLElement).click();
+        }),
+      );
       await page.evaluate(waitUntilStill);
     };
     try {
