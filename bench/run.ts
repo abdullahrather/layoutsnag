@@ -1,7 +1,7 @@
 // Plants mistakes in real pages and counts how many are found. See README.md in this folder.
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { isPainted, open, openBrowser, robotCheck } from '../src/browser.ts';
+import { isAboutText, isPainted, open, openBrowser, robotCheck } from '../src/browser.ts';
 import { findProblems, type Problem } from '../src/checks.ts';
 import { mistakes, plant, type Mistake } from './plant.ts';
 
@@ -36,13 +36,14 @@ async function work() {
       times.push(performance.now() - start);
       looked++;
       for (const [i, problem] of before.entries()) {
-        if (problem.kind === 'sideways-scroll' || (await isPainted(page, i, problem.box))) natural.push({ site, width, problem });
+        if (!isAboutText(problem.kind) || (await isPainted(page, i, problem.box))) natural.push({ site, width, problem });
       }
       await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
       for (const mistake of mistakes) {
         for (let t = 0; t < Number(values.tries); t++) {
           const planted = await page.evaluate(plant, [mistake, seed * 100 + t * 17 + mistake.length] as [Mistake, number]);
           if (!planted) continue;
+          if (mistake === 'missing-picture') await page.waitForTimeout(150);
           const after = await page.evaluate(findProblems);
           const { box } = planted;
           // What it is called doesn't matter: text outside a box can be cut off by the next one.

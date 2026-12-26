@@ -1,4 +1,4 @@
-export const mistakes = ['off-the-screen', 'broken-word', 'cut-off-text', 'text-outside-box', 'overlapping-text'] as const;
+export const mistakes = ['off-the-screen', 'broken-word', 'cut-off-text', 'text-outside-box', 'overlapping-text', 'covered-control', 'control-off-screen', 'distorted-picture', 'missing-picture'] as const;
 export type Mistake = (typeof mistakes)[number];
 export interface Planted {
   where: string;
@@ -44,6 +44,67 @@ export function plant([mistake, seed]: [Mistake, number]): Planted | undefined {
   for (let i = candidates.length - 1; i > 0; i--) {
     const j = Math.floor(chance() * (i + 1));
     [candidates[i], candidates[j]] = [candidates[j]!, candidates[i]!];
+  }
+
+  const shuffled = <T,>(list: T[]) => list.map((item) => [chance(), item] as const).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
+  const done = (element: HTMLElement, restore: () => void): Planted => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    Object.assign(window, { planted: element, restore });
+    const id = element.localName + (element.className ? `.${String(element.className).split(' ')[0]}` : '');
+    return { where: id, text: (element.innerText || element.getAttribute('alt') || '').trim().slice(0, 60), box: { left: left + scrollX, right: right + scrollX, top: top + scrollY, bottom: bottom + scrollY } };
+  };
+
+  if (mistake === 'covered-control' || mistake === 'control-off-screen') {
+    for (const element of shuffled([...document.querySelectorAll<HTMLElement>('a[href], button')]).slice(0, 60)) {
+      const box = element.getBoundingClientRect();
+      if (box.width < 20 || box.height < 14 || box.left < 0 || box.right > innerWidth || !canBeSeen(element) || moves(element)) continue;
+      const before = element.style.cssText;
+      if (mistake === 'covered-control') {
+        // An empty layer that something forgot to remove.
+        const layer = document.createElement('div');
+        layer.style.cssText = `position:absolute;z-index:2147483000;left:${box.left + scrollX - 5}px;top:${box.top + scrollY - 5}px;width:${box.width + 10}px;height:${box.height + 10}px`;
+        document.documentElement.append(layer);
+        if (!canBeSeen(element)) return done(element, () => layer.remove());
+        layer.remove();
+      } else {
+        if (getComputedStyle(element).position === 'fixed' || element.closest('[style*=fixed]')) continue;
+        element.style.setProperty('position', 'relative', 'important');
+        element.style.setProperty('left', `${innerWidth - box.left - box.width * 0.4}px`, 'important');
+        const cut = (e: Element | null): boolean => !!e && e !== document.body && (getComputedStyle(e).overflowX !== 'visible' || cut(e.parentElement));
+        const now = element.getBoundingClientRect();
+        if (now.right > innerWidth + 6 && now.left < innerWidth - 6 && !cut(element.parentElement)) return done(element, () => (element.style.cssText = before));
+        element.style.cssText = before;
+      }
+    }
+    return undefined;
+  }
+  if (mistake === 'distorted-picture' || mistake === 'missing-picture') {
+    for (const image of shuffled([...document.images]).slice(0, 60)) {
+      const box = image.getBoundingClientRect();
+      if (box.width < 40 || box.height < 40 || box.left < 0 || box.right > innerWidth || !image.naturalWidth || !canBeSeen(image) || moves(image)) continue;
+      const before = image.style.cssText;
+      if (mistake === 'distorted-picture') {
+        // Drawings keep their shape in a box of another one.
+        if (/svg/i.test(image.currentSrc)) continue;
+        const height = (box.width / (image.naturalWidth / image.naturalHeight)) * 1.4;
+        for (const [name, value] of Object.entries({ width: `${box.width}px`, height: `${height}px`, 'max-height': 'none', 'min-height': '0', 'object-fit': 'fill' })) image.style.setProperty(name, value, 'important');
+        const now = image.getBoundingClientRect();
+        if (Math.abs(now.height - height) < 2 && canBeSeen(image)) return done(image, () => (image.style.cssText = before));
+        image.style.cssText = before;
+      } else {
+        const { src, srcset } = image;
+        const sources = [...(image.closest('picture')?.querySelectorAll('source') ?? [])];
+        sources.forEach((source) => source.remove());
+        image.removeAttribute('srcset');
+        image.src = 'data:image/png;base64,AAAA';
+        return done(image, () => {
+          image.before(...sources);
+          if (srcset) image.srcset = srcset;
+          image.src = src;
+        });
+      }
+    }
+    return undefined;
   }
 
   for (const element of candidates.slice(0, 40)) {

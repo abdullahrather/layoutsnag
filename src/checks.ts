@@ -1,4 +1,13 @@
-export type Kind = 'sideways-scroll' | 'broken-word' | 'cut-off-text' | 'text-outside-box' | 'overlapping-text';
+export type Kind =
+  | 'sideways-scroll'
+  | 'broken-word'
+  | 'cut-off-text'
+  | 'text-outside-box'
+  | 'overlapping-text'
+  | 'covered-control'
+  | 'control-off-screen'
+  | 'distorted-picture'
+  | 'missing-picture';
 
 export interface Problem {
   kind: Kind;
@@ -46,7 +55,7 @@ export function findProblems(): Problem[] {
   const cuts = (overflow: string) => /hidden|clip/.test(overflow);
   const scrolls = (overflow: string) => /auto|scroll/.test(overflow);
 
-  const isShown = (element: Element) => {
+  const isShown = (element: Element, decoration = false) => {
     if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
     return upwards(element).every((e) => {
       const style = css(e);
@@ -54,10 +63,10 @@ export function findProblems(): Problem[] {
       // The usual ways to keep a text for screen readers only, or to put a picture in its place.
       if (/inset\((50|100)%/.test(style.clipPath)) return false;
       if (style.clip !== 'auto' && /absolute|fixed/.test(style.position)) return false;
-      if (style.overflow !== 'visible' && (width <= 2 || height <= 2)) return false;
+      if (style.overflow !== 'visible' && (width <= 2 || height <= 2) && e !== document.body && e !== root) return false;
       const indent = Math.abs(parseFloat(style.textIndent));
       if (indent > (style.textIndent.endsWith('%') ? 60 : Math.max(width * 0.9, 100))) return false;
-      return e.getAttribute('aria-hidden') !== 'true' && !(e as HTMLElement).inert;
+      return decoration || (e.getAttribute('aria-hidden') !== 'true' && !(e as HTMLElement).inert);
     });
   };
   // What changes its colour stays where it is; everything else that is animated may be on its way.
@@ -126,16 +135,26 @@ export function findProblems(): Problem[] {
 
   // The page scrolls sideways: name the outermost element that is too wide.
   const extra = root.scrollWidth - screenWidth;
-  if (extra > 2 && ![root, document.body].some((e) => cuts(css(e).overflowX))) {
+  // Pages in Arabic or Hebrew grow to the left.
+  const toLeft = css(root).direction === 'rtl' || css(document.body).direction === 'rtl';
+  const past = (area: Edges) => (toLeft ? -area.left : area.right - screenWidth);
+  const canScroll = () => {
+    scrollTo({ left: toLeft ? -extra : extra, behavior: 'instant' });
+    const moved = Math.max(Math.abs(scrollX), Math.abs(visualViewport?.pageLeft ?? 0));
+    scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    // A phone may zoom out until the whole page fits, which makes everything on it small.
+    return moved > 2 || innerWidth > screenWidth + 2;
+  };
+  if (extra > 2 && ![root, document.body].some((e) => cuts(css(e).overflowX)) && canScroll()) {
     let widest: { element: Element; area: Edges; shown: boolean } | undefined;
     for (const element of document.body.querySelectorAll('*')) {
       const box = element.getBoundingClientRect();
-      if (box.right <= screenWidth + 2 || !box.width || !box.height || css(element).position === 'fixed') continue;
+      if (past(box) <= 2 || !box.width || !box.height || css(element).position === 'fixed') continue;
       const area = visiblePart(element, box);
-      if (!area || area.right <= screenWidth + 2) continue;
+      if (!area || past(area) <= 2) continue;
       // A closed menu can be what makes the page wide, but something that can be seen is the better one to name.
       const shown = element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-      if (!widest || (shown && !widest.shown) || (shown === widest.shown && area.right > widest.area.right + 1)) widest = { element, area, shown };
+      if (!widest || (shown && !widest.shown) || (shown === widest.shown && past(area) > past(widest.area) + 1)) widest = { element, area, shown };
     }
     if (widest) {
       const text = widest.element instanceof HTMLElement ? widest.element.innerText : '';
@@ -167,7 +186,8 @@ export function findProblems(): Problem[] {
     const style = css(element);
     if (rects.length < 2 || style.hyphens === 'auto' || !style.writingMode.startsWith('horizontal') || element.closest('pre,code,kbd,samp')) return;
     // Longer "words" are usually keys or addresses, which have to break somewhere.
-    for (const match of node.data.matchAll(/\p{Script=Latin}{4,24}/gu)) {
+    // Not for scripts without spaces, such as Chinese or Thai: they may break between any two signs or by a dictionary.
+    for (const match of node.data.matchAll(/(?:(?=\p{L}|\p{M})[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Hebrew}\p{Script=Arabic}\p{M}]){4,24}/gu)) {
       const [word] = match;
       const end = match.index + word.length;
       const before = /\S*$/.exec(node.data.slice(0, match.index))![0];
@@ -203,6 +223,7 @@ export function findProblems(): Problem[] {
   // One box is reported once, however many texts it holds.
   const reported = new Set<Element>();
   const findCutOffText = ({ node, element, rects }: Piece) => {
+    if (!/[\p{L}\p{N}]/u.test(node.data)) return;
     const text = around(rects);
     for (const e of boxesAround(element)) {
       const style = css(e);
@@ -235,7 +256,7 @@ export function findProblems(): Problem[] {
   // A page that can't be scrolled sideways loses whatever is past the edge of the screen.
   const pageCuts = [root, document.body].some((e) => cuts(css(e).overflowX));
   const findTextPastScreen = ({ node, element, rects }: Piece) => {
-    if (!pageCuts || upwards(element).some((e) => reported.has(e)) || boxesAround(element).some((e) => css(e).overflowX !== 'visible')) return;
+    if (!pageCuts || !/[\p{L}\p{N}]/u.test(node.data) || upwards(element).some((e) => reported.has(e)) || boxesAround(element).some((e) => css(e).overflowX !== 'visible')) return;
     for (const rect of rects) {
       const hidden = Math.max(rect.right - screenWidth, -rect.left);
       const visible = Math.min(rect.right, screenWidth) - Math.max(rect.left, 0);
@@ -286,6 +307,8 @@ export function findProblems(): Problem[] {
         const b = lines[j]!;
         // Fixed headers and banners lie over the page on purpose, but not over themselves.
         if (a.pinned !== b.pinned) continue;
+        // The same text twice in one place is a shadow or a glow.
+        if (a.node.data.trim() === b.node.data.trim()) continue;
         if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
         const left = Math.max(a.area.left, b.area.left);
         const width = Math.min(a.area.right, b.area.right) - left;
@@ -309,6 +332,97 @@ export function findProblems(): Problem[] {
     }
   };
 
+  /** Buttons, links and fields that something else covers, or that can't be reached at the edge of the screen. */
+  const findControlsInTrouble = () => {
+    const controls = document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button]');
+    for (const element of controls) {
+      if (!isShown(element) || isMoving(element) || css(element).pointerEvents === 'none' || (element as HTMLButtonElement).disabled) continue;
+      // Of a link over several lines, the first is looked at.
+      const rect = [...element.getClientRects()].find((r) => r.width > 8 && r.height > 8);
+      if (!rect || rect.right <= 0 || rect.bottom + scrollY <= 0) continue;
+      const name = short((element as HTMLElement).innerText || element.getAttribute('aria-label') || (element as HTMLInputElement).placeholder || '', 60);
+
+      const outside = Math.max(rect.right - screenWidth, -rect.left);
+      if (pageCuts && outside > rect.width * 0.25 && outside > 6 && rect.left < screenWidth) {
+        const inBox = boxesAround(element).some((e) => css(e).overflowX !== 'visible');
+        const known = upwards(element).some((e) => reported.has(e)) || [...reported].some((e) => element.contains(e));
+        if (!inBox && !known && !isInRow(upwards(element).filter((e) => e !== document.body && e !== root), rect, { left: 0, right: screenWidth })) {
+          reported.add(element);
+          report('control-off-screen', element, { left: Math.max(rect.left, 0), right: Math.min(rect.right, screenWidth), top: rect.top, bottom: rect.bottom }, name, `${Math.round((outside / rect.width) * 100)} % of it are past the edge of the screen.`);
+        }
+        continue;
+      }
+
+      const pinned = pinnedBy(element);
+      const area = visiblePart(element, rect);
+      if (isInRow(upwards(element), rect, { left: 0, right: screenWidth })) continue;
+      if (!area || area.right - area.left < rect.width * 0.8 || area.bottom - area.top < rect.height * 0.8 || area.left < 0 || area.right > screenWidth) continue;
+      if (!pinned) scrollTo({ top: area.top - innerHeight / 2, behavior: 'instant' });
+      const moved = pinned ? 0 : scrollY;
+      const across = [0.2, 0.5, 0.8].map((part) => {
+        const x = area.left + (area.right - area.left) * part;
+        const y = (area.top + area.bottom) / 2 - moved;
+        return y > 0 && y < innerHeight ? document.elementFromPoint(x, y) : null;
+      });
+      scrollTo({ top: 0, behavior: 'instant' });
+      const covers = across.filter((e) => {
+        if (!e || element.contains(e) || e.contains(element) || e.shadowRoot) return false;
+        // Banners and dialogs cover the page on purpose. Labels, and what belongs to the same link, pass the click on.
+        const over = pinnedBy(e);
+        if ((over && over !== pinned) || e.closest('dialog, [role=dialog], [aria-modal=true]')) return false;
+        const label = e.closest('label');
+        if (label && (label.control === element || label.contains(element))) return false;
+        // A card often has a second link to the same page, which is the one to click.
+        const { href } = element as HTMLAnchorElement;
+        return !(href && [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].some((link) => {
+          if (link === element || link.href !== href) return false;
+          const box = link.getBoundingClientRect();
+          return box.width > 0 && box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+        }));
+      });
+      // One point can be a badge. All three mean that nobody can click it.
+      if (covers.length < 3) continue;
+      const cover = covers[1]!;
+      // A see-through layer over a whole card usually is the card's own link.
+      if (cover.closest('a[href], button, [onclick], [role=button], [role=link]') && !isPainted(css(cover)) && !cover.matches('img,video,canvas')) continue;
+      report('covered-control', element, area, name, `${pathTo(cover)} lies on top of it.`);
+    }
+  };
+
+  /** A drawing without a size of its own has no natural width either, but it can be drawn. */
+  const isBroken = (image: HTMLImageElement) => {
+    try {
+      document.createElement('canvas').getContext('2d')?.drawImage(image, 0, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const findBadPictures = () => {
+    for (const image of document.images) {
+      const missing = image.complete && !image.naturalWidth && !!image.currentSrc && isBroken(image);
+      let place: Element = image;
+      // A picture that didn't load shrinks to its description, or to nothing. Then the place around it is shown.
+      const gone = missing && (image.offsetWidth < 2 || image.offsetHeight < 2) && !(image.hasAttribute('width') && image.width <= 2);
+      if (gone && image.parentElement) place = image.parentElement;
+      const box = place.getBoundingClientRect();
+      if (box.width < 12 || box.height < 12 || !isShown(gone ? place : image, true) || isMoving(image) || !visiblePart(place, box)) continue;
+      const alt = short(image.alt, 60);
+      if (missing) {
+        report('missing-picture', image, box, alt, `${short(image.currentSrc.replace(/^data:.*/s, 'A picture inside the page'), 90)} can't be shown.`);
+        continue;
+      }
+      const style = css(image);
+      if (!image.naturalWidth || !image.naturalHeight || style.objectFit !== 'fill' || /\.svg|image\/svg/i.test(image.currentSrc)) continue;
+      const width = image.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const height = image.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      if (image.naturalWidth < 8 || image.naturalHeight < 8 || width < 24 || height < 24) continue;
+      const stretch = width / height / (image.naturalWidth / image.naturalHeight);
+      const much = Math.max(stretch, 1 / stretch);
+      if (much > 1.12) report('distorted-picture', image, box, alt, `It is ${Math.round((much - 1) * 100)} % too ${stretch > 1 ? 'wide' : 'tall'} for its height.`.replace('too tall for its height', 'too tall for its width'));
+    }
+  };
+
   for (const piece of pieces) {
     findBrokenWord(piece);
     findCutOffText(piece);
@@ -316,5 +430,7 @@ export function findProblems(): Problem[] {
     findTextPastScreen(piece);
   }
   findOverlaps();
+  findControlsInTrouble();
+  findBadPictures();
   return problems;
 }
