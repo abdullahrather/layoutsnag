@@ -1,6 +1,7 @@
 import { chromium, firefox, webkit, type Browser, type Page, type Response } from 'playwright-core';
 import { findProblems, type Kind } from './checks.ts';
 import { readColours } from './dark.ts';
+import { findOpeners, onlyNew, rememberWhatIsShown, waitUntilStill } from './menus.ts';
 
 export interface Finding {
   kind: Kind;
@@ -83,16 +84,22 @@ export async function findLanguage(browser: Browser, url: string, language: stri
   }
 }
 
+export interface Options {
+  language?: string;
+  /** Also opens menus, dialogs and closed answers. */
+  menus?: boolean;
+}
+
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
-export async function checkPage(browser: Browser, url: string, widths: number[], language?: string): Promise<PageResult> {
+export async function checkPage(browser: Browser, url: string, widths: number[], options: Options = {}): Promise<PageResult> {
   const visits = await Promise.all(
     widths.map(async (width) => {
-      const first = await visit(browser, url, width, language);
+      const first = await visit(browser, url, width, options);
       // Some pages load themselves once more, just when they are looked at.
-      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, language) : first;
+      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, options) : first;
     }),
   );
-  const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
+  const result: PageResult = { url, language: options.language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
   for (const { width, error, findings } of visits) {
     if (error) {
       const known = result.errors.find((e) => e.message === error);
@@ -112,7 +119,7 @@ export const sameProblem = (a: Finding, b: Finding) => a.kind === b.kind && a.wh
 
 const firstLine = (error: unknown) => (error as Error).message.split('\n')[0]!;
 
-async function visit(browser: Browser, url: string, width: number, language?: string) {
+async function visit(browser: Browser, url: string, width: number, { language, menus }: Options) {
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 780 : 900 },
@@ -134,6 +141,7 @@ async function visit(browser: Browser, url: string, width: number, language?: st
       if (isAboutText(problem.kind) && !(await isPainted(page, index, box))) continue;
       findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
+    if (menus) findings.push(...(await findInMenus(page, url, width)));
     findings.push(...(await findLostInDark(page, url, width)));
   } catch (e) {
     error = firstLine(e);
@@ -141,6 +149,41 @@ async function visit(browser: Browser, url: string, width: number, language?: st
     await context.close();
   }
   return { width, title, error, findings };
+}
+
+/** Opens the menus, dialogs and closed answers of a page one after another, and looks at what comes up. */
+export async function findInMenus(page: Page, url: string, width: number): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+  const openers = await page.evaluate(findOpeners);
+  const address = page.url().split('#')[0];
+  for (const [index, name] of openers.entries()) {
+    const click = async () => {
+      const opener = (await page.evaluateHandle((index) => (window as unknown as { layoutsnagOpeners: Element[] }).layoutsnagOpeners[index]!, index)).asElement();
+      // Under a cookie banner, a visitor would have to close that first. A click by script gets through.
+      await opener?.click({ timeout: 700 }).catch(() => opener.evaluate((element) => (element as HTMLElement).click()));
+      await page.evaluate(waitUntilStill);
+    };
+    try {
+      await page.evaluate(rememberWhatIsShown);
+      await click();
+      if (page.url().split('#')[0] !== address) break;
+      const problems = await page.evaluate(findProblems);
+      const isNew = await page.evaluate(onlyNew);
+      for (const [i, { box, ...problem }] of problems.entries()) {
+        if (!isNew[i] || (isAboutText(problem.kind) && !(await isPainted(page, i, box, true)))) continue;
+        const finding = { ...problem, detail: `${problem.detail} Seen after a click on ${name ? `“${name}”` : 'a button without a name'}.`, widths: [width], alsoOn: [] };
+        if (!findings.some((f) => sameProblem(f, finding))) findings.push({ ...finding, picture: await photograph(page, box, true) });
+      }
+      await page.keyboard.press('Escape');
+      if (await page.evaluate((index) => (window as unknown as { layoutsnagOpeners: Element[] }).layoutsnagOpeners[index]!.matches('[aria-expanded=true], details[open] > summary'), index)) await click();
+      await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+    } catch {
+      break; // The click led to another page, or took this one apart.
+    }
+  }
+  if (openers.length) await open(page, url);
+  return findings;
 }
 
 /** Below this, a text can hardly be made out. */
@@ -191,7 +234,7 @@ export async function findLostInDark(page: Page, url: string, width: number): Pr
 
 /** The contrast of a text with what is behind it, taken from pictures. */
 async function contrastSeen(page: Page, index: number, box: Box): Promise<number | undefined> {
-  const clip = await bringIntoView(page, box);
+  const clip = await bringIntoView(page, box, false);
   if (clip.width < 1 || clip.height < 1) return undefined;
   const take = () => page.screenshot({ clip, timeout: 10_000 });
   try {
@@ -236,21 +279,21 @@ type Box = { x: number; y: number; width: number; height: number };
 
 export const isAboutText = (kind: Kind) => /text|word/.test(kind);
 
-/** Scrolls to a place on the page and says where on the screen it is then. */
-const bringIntoView = (page: Page, box: Box) =>
-  page.evaluate((box) => {
-    scrollTo({ left: 0, top: box.y - Math.max(0, (innerHeight - box.height) / 2), behavior: 'instant' });
+/** Scrolls to a place on the page and says where on the screen it is then. An open menu may close then, so that can stay where it is. */
+const bringIntoView = (page: Page, box: Box, stay: boolean) =>
+  page.evaluate(([box, stay]) => {
+    if (!stay || box.y < scrollY || box.y + box.height > scrollY + innerHeight) scrollTo({ left: 0, top: box.y - Math.max(0, (innerHeight - box.height) / 2), behavior: 'instant' });
     const x = Math.max(0, box.x - scrollX);
     const y = Math.max(0, box.y - scrollY);
     return { x, y, width: Math.min(innerWidth - x, box.width), height: Math.min(innerHeight - y, box.height) };
-  }, box);
+  }, [box, stay] as const);
 
 /**
  * Whether the texts of a problem can be seen at all. There are too many ways to hide a text to know them all, so this
  * takes the colour out of it and looks whether the picture changes.
  */
-export async function isPainted(page: Page, index: number, box: Box): Promise<boolean> {
-  const clip = await bringIntoView(page, box);
+export async function isPainted(page: Page, index: number, box: Box, stay = false): Promise<boolean> {
+  const clip = await bringIntoView(page, box, stay);
   if (clip.width < 1 || clip.height < 1) return false;
   const count = await page.evaluate((index) => (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index]!.length, index);
   const take = () => page.screenshot({ clip, timeout: 10_000 });
@@ -353,10 +396,10 @@ async function inksIn(page: Page, shown: Buffer, without: Buffer[]) {
 }
 
 /** The problem with a frame around it, and enough of the page to recognise the place. */
-async function photograph(page: Page, box: Box): Promise<Buffer | undefined> {
-  const clip = await page.evaluate((box) => {
+async function photograph(page: Page, box: Box, stay = false): Promise<Buffer | undefined> {
+  const clip = await page.evaluate(([box, stay]) => {
     // In the middle of the screen, where fixed headers don't cover it.
-    scrollTo({ left: box.x + box.width - innerWidth, top: box.y - Math.max(80, (innerHeight - box.height) / 2), behavior: 'instant' });
+    if (!stay || box.y < scrollY || box.y + box.height > scrollY + innerHeight) scrollTo({ left: box.x + box.width - innerWidth, top: box.y - Math.max(80, (innerHeight - box.height) / 2), behavior: 'instant' });
     const frame = document.createElement('div');
     frame.id = 'layoutsnag-frame';
     frame.style.cssText =
@@ -371,7 +414,7 @@ async function photograph(page: Page, box: Box): Promise<Buffer | undefined> {
       width: Math.min(innerWidth - x, Math.max(box.width + 160, 360)),
       height: Math.min(innerHeight - y, Math.max(box.height + 120, 160), 480),
     };
-  }, box);
+  }, [box, stay] as const);
   try {
     // A page that isn't made for phones is zoomed out there, and what is on the screen can only be told from the whole page.
     return await page.screenshot({ clip, timeout: 10_000 }).catch(() =>

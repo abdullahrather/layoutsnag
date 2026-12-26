@@ -60,6 +60,7 @@ npx layoutsnag example.com --site                   # the pages in the site's si
 npx layoutsnag example.com/docs --site              # only those below /docs
 npx layoutsnag example.com --languages de,fr        # the German and French versions
 npx layoutsnag localhost:3000 --widths 320,1920     # your own widths
+npx layoutsnag example.com --menus                  # opens menus and dialogs too
 npx layoutsnag example.com --browser webkit         # as Safari shows it
 npx layoutsnag example.com --text-size 200          # for visitors who read with larger text
 ```
@@ -72,6 +73,7 @@ npx layoutsnag example.com --text-size 200          # for visitors who read with
 | `--compare` | | Another address of the same site. Problems that the same page has there too are left out |
 | `--widths` | `360,768,1280` | Screen widths in pixels |
 | `--text-size` | `100` | The visitor's text size in percent, as set in their browser. Many people have it larger, and pages that follow it often break. Text sized in pixels doesn't change. Not for `webkit` |
+| `--menus` | off | Also clicks on what opens a menu, a dialog or a closed answer, up to 12 per page, and checks what comes up. Only buttons that are marked as such (`aria-expanded`, `aria-haspopup`, `<summary>`, `popovertarget`), because any other could send something. Takes some seconds per page |
 | `--browser` | `chromium` | `chromium`, `firefox`, or `webkit`, which is the engine of Safari. The last two need `npx playwright-core install firefox` or `webkit` once |
 | `--out` | `layoutsnag-report` | Folder for the report, one HTML file with everything in it |
 
@@ -98,7 +100,7 @@ jobs:
           languages: de,fr
 ```
 
-It takes the same options as the command: `site`, `limit`, `languages`, `widths`, `text-size`, `browser` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
+It takes the same options as the command: `site`, `limit`, `languages`, `widths`, `menus`, `text-size`, `browser` and `compare`. To be told without the run failing, add `continue-on-error: true` to the step.
 
 You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwright-core install chromium` gets a browser. To keep layoutsnag in a project, run `npm install --save-dev layoutsnag`.
 
@@ -124,7 +126,7 @@ The same pages as they are gave 18 findings, which I looked at one by one: 17 ar
 
 ## Limits
 
-- It checks a page as it is right after loading: no menus opened, nobody signed in.
+- It checks a page as it is right after loading, with nobody signed in. Menus are opened with `--menus`, but only those that say that they are one.
 - Some sites show a check for robots instead of the page. layoutsnag says so where it recognises it; the page's title in the output shows what was really checked.
 - It found [95 % of the mistakes planted in real websites](#how-well-it-works). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
 - Text lost in dark mode isn't part of the numbers above. On 88 real pages it raised no false alarm, and found nothing either.

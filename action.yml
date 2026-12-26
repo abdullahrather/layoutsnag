@@ -22,6 +22,9 @@ inputs:
   widths:
     description: Screen widths in pixels.
     default: 360,768,1280
+  menus:
+    description: Set to true to open menus, dialogs and closed answers too.
+    default: 'false'
   text-size:
     description: The visitor's text size in percent, such as 200.
     default: '100'
@@ -71,12 +74,14 @@ runs:
         LANGUAGES: ${{ inputs.languages }}
         WIDTHS: ${{ inputs.widths }}
         BROWSER: ${{ inputs.browser }}
+        MENUS: ${{ inputs.menus }}
         TEXT_SIZE: ${{ inputs.text-size }}
         OUT: ${{ runner.temp }}/layoutsnag-report
         CLI: ${{ github.action_path }}/src/cli.ts
       run: |
         options=(--out "$OUT" --limit "$LIMIT" --widths "$WIDTHS" --text-size "$TEXT_SIZE" --browser "$BROWSER")
         if [ "$SITE" = true ]; then options+=(--site); fi
+        if [ "$MENUS" = true ]; then options+=(--menus); fi
         if [ -n "$COMPARE" ]; then options+=(--compare "$COMPARE"); fi
         if [ -n "$LANGUAGES" ]; then options+=(--languages "$LANGUAGES"); fi
         read -r -d '' -a urls <<< "$URLS" || true

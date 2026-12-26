@@ -16,6 +16,7 @@ const help = `Finds broken layouts on any website.
   --languages <list>  Checks the pages in these languages, such as de,fr
   --compare <address> Leaves out the problems that the same page at this address has too
   --widths <list>     Screen widths in pixels (default: 360,768,1280)
+  --menus             Also opens menus, dialogs and closed answers
   --text-size <size>  The visitor's text size in percent, such as 200 (default: 100)
   --browser <name>    chromium, firefox or webkit, the engine of Safari (default: chromium)
   --out <folder>      Where the report goes (default: layoutsnag-report)
@@ -111,6 +112,7 @@ async function main(): Promise<number> {
         languages: { type: 'string' },
         compare: { type: 'string' },
         widths: { type: 'string', default: '360,768,1280' },
+        menus: { type: 'boolean', default: false },
         'text-size': { type: 'string', default: '100' },
         browser: { type: 'string', default: 'chromium' },
         out: { type: 'string', default: 'layoutsnag-report' },
@@ -164,8 +166,8 @@ async function main(): Promise<number> {
       if (started.has(key)) return;
       started.add(key);
       const [result, old] = await Promise.all([
-        checkPage(browser, url, widths, language),
-        compare && checkPage(browser, samePage(url, compare), widths, language),
+        checkPage(browser, url, widths, { language, menus: values.menus }),
+        compare && checkPage(browser, samePage(url, compare), widths, { language, menus: values.menus }),
       ]);
       // A page that isn't there yet, or can't be checked, has nothing to compare with: then everything is told.
       if (old) result.notCompared = old.errors[0]?.message;

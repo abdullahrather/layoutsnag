@@ -20,6 +20,33 @@ const pages: Record<string, string> = {
   '/hidden': `<style>${darkPage}</style><div style="position:relative"><p style="color:#111">Under a picture</p><div style="position:absolute;inset:0;background:#555"></div></div>`,
   '/button': '<div style="width:240px;overflow:hidden;white-space:nowrap;font-size:1rem">Save all the changes now</div>',
 };
+const opened: Record<string, [html: string, problems: string[]]> = {
+  'a menu': [
+    `<button aria-expanded="false" onclick="this.setAttribute('aria-expanded', m.hidden); m.hidden = !m.hidden">Menu</button>
+    <nav id="m" hidden style="position:absolute;width:50px;overflow-wrap:anywhere">Accepted</nav>`,
+    ['broken-word: Accepted'],
+  ],
+  'a menu that slides in': [
+    `<button aria-expanded="false" onclick="m.style.transform = 'none'">Menu</button><nav id="m" style="position:fixed;inset:0;background:#fff;transform:translateX(-100%)">
+    <p style="width:60px;border:1px solid;white-space:nowrap">Contact and directions</p></nav>`,
+    ['text-outside-box: Contact and directions'],
+  ],
+  'a closed answer': ['<details><summary>Question</summary><p style="width:90px;overflow:hidden;white-space:nowrap">A long answer to it</p></details>', ['cut-off-text: A long answer to it']],
+  'a dialog': [
+    `<button aria-haspopup="dialog" onclick="d.showModal()">Sign in</button><dialog id="d"><div style="position:relative"><button>Send</button>
+    <i style="position:absolute;inset:0;background:#eee"></i></div></dialog>`,
+    ['covered-control: Send'],
+  ],
+  'an answer that unfolds slowly': [
+    `<button aria-expanded="false" onclick="const t = setInterval(() => { m.style.height = m.offsetHeight + 1 + 'px'; if (m.offsetHeight >= 20) clearInterval(t) }, 40)">Question</button>
+    <p id="m" style="height:0;margin:0;overflow:hidden;font:16px/20px sans-serif;width:200px">A short answer</p>`,
+    [],
+  ],
+  'a menu without problems': ['<button aria-expanded="false" onclick="m.hidden = !m.hidden">Menu</button><nav id="m" hidden>Home</nav>', []],
+  'a button that is not marked': ['<button onclick="m.hidden = !m.hidden">Send</button><nav id="m" hidden style="width:50px;overflow-wrap:anywhere">Accepted</nav>', []],
+  'a link to another page': ['<a href="/heading" aria-haspopup="true">Prices</a>', []],
+};
+for (const [name, [html]] of Object.entries(opened)) pages[`/${encodeURIComponent(name)}`] = html;
 let server: Server;
 let browser: Browser;
 before(async () => {
@@ -35,8 +62,8 @@ after(async () => {
   server.close();
 });
 
-async function kindsAt(path: string, setUp = browser) {
-  const { errors, findings } = await checkPage(setUp, `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, [360]);
+async function kindsAt(path: string, setUp = browser, menus = false) {
+  const { errors, findings } = await checkPage(setUp, `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, [360], { menus });
   assert.deepEqual(errors, []);
   assert.ok(findings.every((f) => f.picture));
   return findings.map((f) => `${f.kind}: ${f.text}`);
@@ -60,3 +87,11 @@ test('finds what breaks with larger text', { skip: process.env.BROWSER === 'webk
     await large.close();
   }
 });
+
+for (const [name, [, problems]] of Object.entries(opened)) {
+  test(`with menus: ${name}`, async () => {
+    const path = `/${encodeURIComponent(name)}`;
+    assert.deepEqual(await kindsAt(path), []);
+    assert.deepEqual(await kindsAt(path, browser, true), problems);
+  });
+}
