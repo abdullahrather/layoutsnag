@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import type { Browser } from 'playwright-core';
-import { isAboutText, isPainted, openBrowser, type BrowserName } from '../src/browser.ts';
+import { isPainted, lookAt, openBrowser, type BrowserName } from '../src/browser.ts';
 import { findProblems, type Kind } from '../src/checks.ts';
+import { findLayoutProblems } from '../src/index.ts';
 
 let browser: Browser;
 before(async () => {
@@ -15,10 +16,7 @@ async function problemsIn(html: string) {
   const page = await context.newPage();
   try {
     await page.setContent(`<!doctype html><style>body{font:16px sans-serif;margin:16px}.one-line{white-space:nowrap}</style>${html}`);
-    const problems = await page.evaluate(findProblems);
-    const painted: boolean[] = [];
-    for (const [i, problem] of problems.entries()) painted.push(!isAboutText(problem.kind) || (await isPainted(page, i, problem.box)));
-    return problems.filter((_, i) => painted[i]);
+    return await lookAt(page);
   } finally {
     await context.close();
   }
@@ -142,6 +140,24 @@ test('gives a text its colour back when no picture can be taken of the page with
     };
     assert.equal(await isPainted(page, 0, problem!.box), true);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('div')!).color), 'rgb(1, 2, 3)');
+  } finally {
+    await context.close();
+  }
+});
+
+test('looks at the page of a Playwright test and leaves it as it was', async () => {
+  const context = await browser.newContext({ viewport: { width: 400, height: 600 } });
+  const page = await context.newPage();
+  try {
+    await page.setContent('<!doctype html><div style="height:2000px">Hello</div><b class="tag" style="display:block;width:50px;overflow-wrap:anywhere">Accepted</b>');
+    await page.evaluate(() => scrollTo(0, 700));
+    const before = await page.content();
+    const [problem, ...others] = await findLayoutProblems(page);
+    assert.deepEqual([problem!.kind, problem!.where, problem!.text, others.length], ['broken-word', 'b.tag', 'Accepted', 0]);
+    assert.deepEqual(Object.keys(problem!), ['kind', 'where', 'text', 'detail']);
+    assert.deepEqual(await findLayoutProblems(page, { ignore: [{ where: '*.tag' }] }), []);
+    assert.equal(await page.evaluate(() => scrollY), 700);
+    assert.equal(await page.content(), before);
   } finally {
     await context.close();
   }

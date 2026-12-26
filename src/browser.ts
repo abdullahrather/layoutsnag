@@ -1,5 +1,5 @@
 import { chromium, firefox, webkit, type Browser, type Page, type Response } from 'playwright-core';
-import { findProblems, type Kind } from './checks.ts';
+import { findProblems, type Kind, type Problem } from './checks.ts';
 import { readColours } from './dark.ts';
 import type { Session } from './login.ts';
 import { findOpeners, onlyNew, rememberWhatIsShown, waitUntilStill } from './menus.ts';
@@ -143,8 +143,7 @@ async function visit(browser: Browser, url: string, width: number, { language, m
     await open(page, url);
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
-    for (const [index, { box, ...problem }] of (await page.evaluate(findProblems)).entries()) {
-      if (isAboutText(problem.kind) && !(await isPainted(page, index, box))) continue;
+    for (const { index, box, ...problem } of await lookAt(page)) {
       findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
     if (menus) findings.push(...(await findInMenus(page, url, width)));
@@ -253,6 +252,14 @@ async function contrastSeen(page: Page, index: number, box: Box): Promise<number
   } finally {
     await setInk(page, index, 0, true);
   }
+}
+
+/** The problems of a page as it is, without those that nobody can see. */
+export async function lookAt(page: Page): Promise<(Problem & { index: number })[]> {
+  const problems = (await page.evaluate(findProblems)).map((problem, index) => ({ ...problem, index }));
+  const visible: typeof problems = [];
+  for (const problem of problems) if (!isAboutText(problem.kind) || (await isPainted(page, problem.index, problem.box))) visible.push(problem);
+  return visible;
 }
 
 /** The titles of the usual checks for robots. Some of them come with a normal 200. */
