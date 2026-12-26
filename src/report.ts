@@ -1,0 +1,80 @@
+import type { PageResult } from './browser.ts';
+import type { Kind } from './checks.ts';
+
+export const kindNames: Record<Kind, string> = {
+  'sideways-scroll': 'Page scrolls sideways',
+  'broken-word': 'Word broken in the middle',
+  'cut-off-text': 'Text cut off',
+  'text-outside-box': 'Text outside its box',
+  'overlapping-text': 'Texts on top of each other',
+};
+
+export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+export const atWidths = (widths: number[]) => `${widths.join(', ')} px`;
+
+// Everything that comes from a page goes through this: the page may belong to anybody.
+const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The report as one HTML file that needs nothing else, so it can be sent or kept as it is. */
+export function htmlReport(results: PageResult[], widths: number[]): string {
+  const total = results.reduce((sum, r) => sum + r.findings.length, 0);
+  const pages = results.map((result) => {
+    const cards = result.findings.map(
+      (f) => `<article>
+  ${f.picture ? `<div class="picture"><img loading="lazy" alt="" src="data:image/png;base64,${f.picture.toString('base64')}"></div>` : ''}
+  <div class="about">
+    <h3>${kindNames[f.kind]}</h3>
+    <p>${escape(f.detail)}</p>
+    ${f.text ? `<blockquote>${escape(f.text)}</blockquote>` : ''}
+    <p class="small"><span>${atWidths(f.widths)}</span> <code>${escape(f.where)}</code></p>
+  </div>
+</article>`,
+    );
+    const errors = result.errors.map((e) => `<p class="error">Not checked at ${e.width} px: ${escape(e.message)}</p>`);
+    const clean = !cards.length && !errors.length ? '<p class="clean">Nothing found.</p>' : '';
+    return `<section>
+<h2>${escape(result.title || result.url)}</h2>
+<p class="small"><a href="${escape(result.url)}" rel="noreferrer">${escape(result.url)}</a></p>
+${errors.join('\n')}${clean}
+<div class="cards">
+${cards.join('\n')}
+</div>
+</section>`;
+  });
+  return `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<title>layoutsnag: ${count(total, 'problem')}</title>
+<style>
+:root { color-scheme: light dark; --page: light-dark(#f6f6f4, #111214); --card: light-dark(#fff, #1b1c20); --ink: light-dark(#17181b, #f1f1ee); --soft: light-dark(#5d6068, #a3a6ae); --line: light-dark(#e2e2de, #2c2e34); --red: light-dark(#be123c, #fb7185); --green: light-dark(#15803d, #4ade80); }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; overflow-wrap: break-word; }
+main { max-width: 1120px; margin: 0 auto; padding: 48px 20px 80px; }
+h1 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; letter-spacing: -.03em; }
+h2 { font-size: 1.35rem; letter-spacing: -.01em; }
+h3 { font-size: 1.05rem; color: var(--red); }
+section { margin-top: 48px; }
+.lead, .small { color: var(--soft); }
+.lead { margin-top: 12px; }
+.small { font-size: .875rem; }
+a { color: inherit; }
+.cards { display: grid; gap: 20px; margin-top: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+.picture { background: light-dark(#ececE8, #0b0c0e); border-bottom: 1px solid var(--line); padding: 12px; display: grid; place-items: center; height: 260px; }
+.picture img { max-width: 100%; max-height: 236px; border-radius: 6px; }
+.about { padding: 16px 18px 18px; display: grid; gap: 8px; min-width: 0; }
+blockquote { border-left: 3px solid var(--line); padding-left: 10px; }
+code { font: .8125rem/1.5 ui-monospace, monospace; }
+.error { color: var(--red); margin-top: 12px; }
+.clean { color: var(--green); margin-top: 12px; }
+</style>
+<main>
+<h1>${total ? `${count(total, 'problem')} found` : results.some((r) => r.errors.length) ? 'Not everything was checked' : 'Nothing found'}</h1>
+<p class="lead">${count(results.length, 'page')} at ${atWidths(widths)}, checked by <a href="https://github.com/abdullahrather/layoutsnag">layoutsnag</a>.</p>
+${pages.join('\n')}
+</main>
+</html>
+`;
+}
