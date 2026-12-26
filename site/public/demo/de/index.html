@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Speichenwerk Fahrräder</title>
+<!-- A made-up shop. The German version has mistakes on purpose, to show what layoutsnag finds. -->
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #fffdf8; color: #1d2b26; font: 16px/1.5 "Liberation Sans", Arial, sans-serif }
+  header { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; padding: 16px 20px; border-bottom: 1px solid #e5dfd0 }
+  header b { font-size: 20px; margin-right: auto }
+  a { color: #0b5c46 }
+  main { max-width: 1100px; margin: auto; padding: 28px 20px }
+  h1 { max-width: 16em; margin: 0 0 12px; font-size: clamp(28px, 6vw, 44px); line-height: 1.1 }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 24px }
+  @media (min-width: 700px) { .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px } }
+  .card { display: flex; flex-direction: column; padding: 14px; border: 1px solid #d9d2c0; border-radius: 12px; background: #fff }
+  .card svg { width: 100%; height: 72px; margin-bottom: 10px }
+  .card h2 { margin: 0 0 4px; font-size: 18px; line-height: 1.25 }
+  .card p { margin: 0 0 12px }
+  .card .short { overflow: hidden; white-space: nowrap }
+  button { width: 100%; margin-top: auto; padding: 8px 10px; border: 0; border-radius: 8px; background: #0b5c46; color: #fff; font: 600 15px/1.3 "Liberation Sans", Arial, sans-serif; overflow-wrap: anywhere }
+  .hint { margin-top: 24px; padding: 14px 16px; border-radius: 12px; background: #e8f1ec }
+  @media (prefers-color-scheme: dark) {
+    body { background: #12201b; color: #eaf3ee }
+    a { color: #8fd6bd }
+    header { border-color: #2c4038 }
+    .card { background: #1a2c25; border-color: #33493f }
+    .hint { background: #1f362d }
+  }
+</style>
+<header><b>Speichenwerk</b><a href="../" hreflang="en">English</a></header>
+<main>
+<h1>Fahrräder für jeden Tag</h1>
+<p>In unserer Werkstatt gebaut, sofort fahrbereit.</p>
+<div class="cards">
+  <article class="card">
+    <svg viewBox="0 0 120 60" fill="none" stroke="#0b8a68" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="28" cy="42" r="14"/><circle cx="92" cy="42" r="14"/><path d="M28 42 45 20h34l13 22M45 20l15 22H28M60 42l19-22M39 15h10M79 20l-3-9h9"/></svg>
+    <h2>Lastenrad</h2>
+    <p class="short">Platz für zwei Kinder und den ganzen Einkauf</p>
+    <button type="button">In den Warenkorb</button>
+  </article>
+  <article class="card">
+    <svg viewBox="0 0 120 60" fill="none" stroke="#0b8a68" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="28" cy="42" r="14"/><circle cx="92" cy="42" r="14"/><path d="M28 42 45 20h34l13 22M45 20l15 22H28M60 42l19-22M39 15h10M79 20l-3-9h9"/></svg>
+    <h2>Fahrradanhängerkupplung</h2>
+    <p>Passt an jedes Rad</p>
+    <button type="button">Benachrichtigen</button>
+  </article>
+  <article class="card">
+    <svg viewBox="0 0 120 60" fill="none" stroke="#0b8a68" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="28" cy="42" r="14"/><circle cx="92" cy="42" r="14"/><path d="M28 42 45 20h34l13 22M45 20l15 22H28M60 42l19-22M39 15h10M79 20l-3-9h9"/></svg>
+    <h2>Stadtrad</h2>
+    <p>Leicht, leise, tiefer Einstieg</p>
+    <button type="button">In den Warenkorb</button>
+  </article>
+  <article class="card">
+    <svg viewBox="0 0 120 60" fill="none" stroke="#0b8a68" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="28" cy="42" r="14"/><circle cx="92" cy="42" r="14"/><path d="M28 42 45 20h34l13 22M45 20l15 22H28M60 42l19-22M39 15h10M79 20l-3-9h9"/></svg>
+    <h2>Helm</h2>
+    <p>In fünf Größen</p>
+    <button type="button">In den Warenkorb</button>
+  </article>
+</div>
+<p class="hint" style="color: #1d2b26">Montag bis Samstag geöffnet, 9 bis 18 Uhr.</p>
+</main>
+</html>

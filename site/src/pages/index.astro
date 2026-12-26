@@ -1,0 +1,151 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { table } from "../pages";
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const problems = table("README.md", "| Problem | Example |");
+const found = table("bench/README.md", "| Planted mistake | Found |").map(([kind, figure]) => ({ kind: kind!, count: figure!.split(" (")[0]!, percent: Number(/\((\d+)/.exec(figure!)![1]) }));
+const uses = [
+  { title: "On your whole site", text: "Take the pages from the sitemap, in every language you offer. What repeats is told once.", page: "options" },
+  { title: "In pull requests", text: "Compare a preview with the live site. Only new problems count, and a comment lists them.", page: "pull-requests" },
+  { title: "In Playwright tests", text: "One function looks at the page wherever your test is: signed in, in the basket, in a dialog.", page: "playwright" },
+  { title: "With your exceptions", text: "What is meant to be like that goes into a settings file, with the reason.", page: "settings" },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Find what breaks on your website",
+    description: "layoutsnag finds broken layouts on any website with one command: words broken in the middle, text cut off, buttons nobody can click, pages that scroll sideways.",
+    template: "splash",
+    hero: {},
+    editUrl: false,
+  }}
+>
+  <h2 id="finds">What it finds</h2>
+  <dl class="problems not-content">
+    {
+      problems.map(([name, example]) => (
+        <div>
+          <dt>{name}</dt>
+          <dd>{example}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p><a href={`${base}/problems/`}>What each one means and how to fix it</a></p>
+
+  <h2 id="measured">Tried on websites it had never seen</h2>
+  <p>I broke 55 real websites in random places, 1,220 times in all. This is how much of it layoutsnag found.</p>
+  <ul class="bars not-content">
+    {
+      found.map(({ kind, count, percent }) => (
+        <li>
+          <span>{kind}</span>
+          <span class="bar" aria-hidden="true">
+            <i style={`width:${percent}%`} />
+          </span>
+          <strong>
+            {percent} % <small>{count}</small>
+          </strong>
+        </li>
+      ))
+    }
+  </ul>
+  <p>On the same pages as they are, 17 of its 18 findings were real mistakes. It can miss things, and now and then it is wrong. <a href={`${base}/results/`}>How this is measured</a></p>
+
+  <h2 id="uses">Where to use it</h2>
+  <ul class="uses not-content">
+    {
+      uses.map(({ title, text, page }) => (
+        <li>
+          <a href={`${base}/${page}/`}>{title}</a>
+          <p>{text}</p>
+        </li>
+      ))
+    }
+  </ul>
+</StarlightPage>
+
+<style>
+  h2 {
+    margin-top: 4rem;
+  }
+  .problems {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 1.5rem 2.5rem;
+    margin-block: 1.5rem;
+  }
+  dt {
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+  dd {
+    margin: 0.25rem 0 0;
+    line-height: 1.6;
+    color: var(--sl-color-gray-2);
+  }
+  .bars {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0;
+    margin-block: 1.5rem;
+    list-style: none;
+  }
+  .bars li {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr) 10rem;
+    gap: 1rem;
+    align-items: center;
+  }
+  .bar {
+    height: 0.6rem;
+    border-radius: 0.3rem;
+    background: var(--sl-color-gray-5);
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--orange);
+  }
+  .bars strong {
+    color: var(--sl-color-white);
+    font-variant-numeric: tabular-nums;
+  }
+  .bars small {
+    margin-inline-start: 0.4rem;
+    font-weight: 400;
+    color: var(--sl-color-gray-3);
+  }
+  .uses {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 2rem;
+    padding: 0;
+    margin-top: 1.5rem;
+    list-style: none;
+  }
+  .uses a {
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--sl-color-white);
+    text-decoration-color: var(--orange);
+    text-underline-offset: 0.3em;
+  }
+  .uses p {
+    margin-top: 0.5rem;
+    line-height: 1.6;
+    color: var(--sl-color-gray-2);
+  }
+  @media (max-width: 50rem) {
+    .bars li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.35rem 1rem;
+    }
+    .bar {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+  }
+</style>
