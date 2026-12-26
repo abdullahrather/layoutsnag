@@ -16,6 +16,7 @@ const help = `Finds broken layouts on any website.
   --languages <list>  Checks the pages in these languages, such as de,fr
   --compare <address> Leaves out the problems that the same page at this address has too
   --widths <list>     Screen widths in pixels (default: 360,768,1280)
+  --text-size <size>  The visitor's text size in percent, such as 200 (default: 100)
   --out <folder>      Where the report goes (default: layoutsnag-report)
   --help              Shows this
 
@@ -44,6 +45,12 @@ function toLanguages(list: string): string[] {
   } catch {
     throw new UsageError(`Not a list of languages such as de,fr: ${list}`);
   }
+}
+
+function toTextSize(text: string): number {
+  const percent = Number(text);
+  if (!Number.isInteger(percent) || percent < 50 || percent > 400) throw new UsageError(`Not a text size between 50 and 400 percent: ${text}`);
+  return percent;
 }
 
 function toLimit(text: string): number {
@@ -97,6 +104,7 @@ async function main(): Promise<number> {
         languages: { type: 'string' },
         compare: { type: 'string' },
         widths: { type: 'string', default: '360,768,1280' },
+        'text-size': { type: 'string', default: '100' },
         out: { type: 'string', default: 'layoutsnag-report' },
         help: { type: 'boolean', default: false },
       },
@@ -113,6 +121,7 @@ async function main(): Promise<number> {
   let urls = [...new Set(positionals.map(toUrl))];
   const widths = toWidths(values.widths);
   const languages = values.languages === undefined ? [undefined] : toLanguages(values.languages);
+  const textSize = toTextSize(values['text-size']);
   const limit = toLimit(values.limit);
 
   const compare = values.compare === undefined ? undefined : toUrl(values.compare);
@@ -145,8 +154,8 @@ async function main(): Promise<number> {
       if (started.has(key)) return;
       started.add(key);
       const [result, old] = await Promise.all([
-        checkPage(browser, url, widths, language),
-        compare && checkPage(browser, samePage(url, compare), widths, language),
+        checkPage(browser, url, widths, { language, textSize }),
+        compare && checkPage(browser, samePage(url, compare), widths, { language, textSize }),
       ]);
       // A page that isn't there yet, or can't be checked, has nothing to compare with: then everything is told.
       if (old) result.notCompared = old.errors[0]?.message;
@@ -171,7 +180,7 @@ async function main(): Promise<number> {
 
   await mkdir(values.out, { recursive: true });
   const file = join(values.out, 'index.html');
-  await writeFile(file, htmlReport(results, widths));
+  await writeFile(file, htmlReport(results, widths, textSize));
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
   console.log(`\n${count(total, compare ? 'new problem' : 'problem')} on ${count(results.length, 'page')}. Report: ${pathToFileURL(file).href}`);
   if (results.some((r) => r.errors.length)) return 2;

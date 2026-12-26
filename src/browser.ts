@@ -1,5 +1,6 @@
 import { chromium, type Browser, type Page, type Response } from 'playwright-core';
 import { findProblems, type Kind } from './checks.ts';
+import { readColours } from './dark.ts';
 
 export interface Finding {
   kind: Kind;
@@ -66,16 +67,23 @@ export async function findLanguage(browser: Browser, url: string, language: stri
   }
 }
 
+/** How a visitor has set up their browser. */
+export interface Settings {
+  language?: string;
+  /** In percent of the usual size. */
+  textSize?: number;
+}
+
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
-export async function checkPage(browser: Browser, url: string, widths: number[], language?: string): Promise<PageResult> {
+export async function checkPage(browser: Browser, url: string, widths: number[], settings: Settings = {}): Promise<PageResult> {
   const visits = await Promise.all(
     widths.map(async (width) => {
-      const first = await visit(browser, url, width, language);
+      const first = await visit(browser, url, width, settings);
       // Some pages load themselves once more, just when they are looked at.
-      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, language) : first;
+      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, settings) : first;
     }),
   );
-  const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
+  const result: PageResult = { url, language: settings.language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
   for (const { width, error, findings } of visits) {
     if (error) {
       const known = result.errors.find((e) => e.message === error);
@@ -95,7 +103,7 @@ export const sameProblem = (a: Finding, b: Finding) => a.kind === b.kind && a.wh
 
 const firstLine = (error: unknown) => (error as Error).message.split('\n')[0]!;
 
-async function visit(browser: Browser, url: string, width: number, language?: string) {
+async function visit(browser: Browser, url: string, width: number, { language, textSize = 100 }: Settings) {
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 780 : 900 },
@@ -109,6 +117,7 @@ async function visit(browser: Browser, url: string, width: number, language?: st
   let error: string | undefined;
   try {
     const page = await context.newPage();
+    if (textSize !== 100) await setTextSize(page, textSize);
     await open(page, url);
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
@@ -116,12 +125,82 @@ async function visit(browser: Browser, url: string, width: number, language?: st
       if (isAboutText(problem.kind) && !(await isPainted(page, index, box))) continue;
       findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
+    findings.push(...(await findLostInDark(page, url, width)));
   } catch (e) {
     error = firstLine(e);
   } finally {
     await context.close();
   }
   return { width, title, error, findings };
+}
+
+/** The font size that a visitor chose in the settings of the browser. Pages that set their sizes in pixels ignore it. */
+async function setTextSize(page: Page, percent: number) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.setFontSizes', { fontSizes: { standard: Math.round(0.16 * percent), fixed: Math.round(0.13 * percent) } });
+}
+
+/** Below this, a text can hardly be made out. */
+const lost = 1.6;
+/** What large text needs at least, by the usual rules for accessibility. */
+const readable = 3;
+
+/** Texts that can be read as usual, but not on a device that is set to dark. */
+export async function findLostInDark(page: Page, url: string, width: number): Promise<Finding[]> {
+  const read = async () => {
+    await page.evaluate(() => scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+    return (await page.evaluate(readColours)).map((text, index) => ({ ...text, index, key: `${text.where} ${text.text}` }));
+  };
+  const light = new Set((await read()).filter((text) => text.contrast >= readable).map((text) => text.key));
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForTimeout(300);
+  const places = new Set<string>();
+  const suspects = (await read()).filter(({ key, where, contrast }) => contrast < lost && light.has(key) && !places.has(where) && places.add(where));
+  if (!suspects.length) return [];
+
+  // The styles don't tell everything, so the pictures decide, first as usual and then in the dark.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForTimeout(300);
+  const sure = new Set<string>();
+  // The rest of a page that is lost in this many places is no news.
+  for (const { key, index, box } of suspects.slice(0, 12)) if (((await contrastSeen(page, index, box)) ?? 0) >= readable) sure.add(key);
+  if (!sure.size) return [];
+  // Some pages only look at the setting while they load.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await open(page, url);
+  const findings: Finding[] = [];
+  for (const { key, index, where, text, box } of await read()) {
+    if (!sure.delete(key)) continue;
+    const contrast = await contrastSeen(page, index, box);
+    if (contrast === undefined || contrast >= lost) continue;
+    findings.push({
+      kind: 'lost-in-dark',
+      where,
+      text,
+      detail: 'It has nearly the same colour as what is behind it.',
+      widths: [width],
+      picture: await photograph(page, box),
+      alsoOn: [],
+    });
+  }
+  return findings;
+}
+
+/** The contrast of a text with what is behind it, taken from pictures. */
+async function contrastSeen(page: Page, index: number, box: Box): Promise<number | undefined> {
+  const clip = await bringIntoView(page, box);
+  if (clip.width < 1 || clip.height < 1) return undefined;
+  const take = () => page.screenshot({ clip, timeout: 10_000 });
+  try {
+    const shown = await take();
+    await setInk(page, index, 0, false);
+    const without = await take();
+    return (await inksIn(page, shown, [without]))[0]!.contrast;
+  } catch {
+    return undefined;
+  } finally {
+    await setInk(page, index, 0, true);
+  }
 }
 
 /** The titles of the usual checks for robots. Some of them come with a normal 200. */
@@ -154,17 +233,21 @@ type Box = { x: number; y: number; width: number; height: number };
 
 export const isAboutText = (kind: Kind) => /text|word/.test(kind);
 
-/**
- * Whether the texts of a problem can be seen at all. There are too many ways to hide a text to know them all, so this
- * takes the colour out of it and looks whether the picture changes.
- */
-export async function isPainted(page: Page, index: number, box: Box): Promise<boolean> {
-  const clip = await page.evaluate((box) => {
+/** Scrolls to a place on the page and says where on the screen it is then. */
+const bringIntoView = (page: Page, box: Box) =>
+  page.evaluate((box) => {
     scrollTo({ left: 0, top: box.y - Math.max(0, (innerHeight - box.height) / 2), behavior: 'instant' });
     const x = Math.max(0, box.x - scrollX);
     const y = Math.max(0, box.y - scrollY);
     return { x, y, width: Math.min(innerWidth - x, box.width), height: Math.min(innerHeight - y, box.height) };
   }, box);
+
+/**
+ * Whether the texts of a problem can be seen at all. There are too many ways to hide a text to know them all, so this
+ * takes the colour out of it and looks whether the picture changes.
+ */
+export async function isPainted(page: Page, index: number, box: Box): Promise<boolean> {
+  const clip = await bringIntoView(page, box);
   if (clip.width < 1 || clip.height < 1) return false;
   const count = await page.evaluate((index) => (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index]!.length, index);
   const take = () => page.screenshot({ clip, timeout: 10_000 });
@@ -189,7 +272,10 @@ export async function isPainted(page: Page, index: number, box: Box): Promise<bo
       }
     }
     if (without.some((picture) => picture.equals(shown))) return false;
-    return count < 2 || (await inksMeet(page, shown, without));
+    if (count < 2) return true;
+    // The boxes of two texts also hold the empty space above and below the letters. The letters have to meet.
+    const [a, b] = await inksIn(page, shown, without);
+    return Math.min(a!.right, b!.right) - Math.max(a!.left, b!.left) >= 3 && Math.min(a!.bottom, b!.bottom) - Math.max(a!.top, b!.top) >= 3;
   } catch {
     return true; // Better a problem too many than one kept quiet.
   }
@@ -217,8 +303,8 @@ const setInk = (page: Page, index: number, i: number, ink: boolean) =>
     [index, i, ink] as const,
   );
 
-/** Whether the letters of two texts really meet. Their boxes also hold the empty space above and below the letters. */
-async function inksMeet(page: Page, shown: Buffer, without: Buffer[]): Promise<boolean> {
+/** Where the letters of each text are and how well they stand out, from a picture with all of them and one without each. */
+async function inksIn(page: Page, shown: Buffer, without: Buffer[]) {
   const lab = await page.context().newPage();
   try {
     return await lab.evaluate(async (pictures) => {
@@ -236,10 +322,17 @@ async function inksMeet(page: Page, shown: Buffer, without: Buffer[]): Promise<b
         }),
       );
       const { width, height, data } = shown!;
-      const [a, b] = others.map((other) => {
-        const box = { left: width, right: 0, top: height, bottom: 0 };
+      const brightness = (data: Uint8ClampedArray, i: number) => {
+        const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05;
+      };
+      return others.map((other) => {
+        const box = { left: width, right: 0, top: height, bottom: 0, contrast: 1 };
         for (let i = 0; i < data.length; i += 4) {
           const change = Math.abs(data[i]! - other.data[i]!) + Math.abs(data[i + 1]! - other.data[i + 1]!) + Math.abs(data[i + 2]! - other.data[i + 2]!);
+          if (!change) continue;
+          const [a, b] = [brightness(data, i), brightness(other.data, i)];
+          box.contrast = Math.max(box.contrast, a / b, b / a);
           if (change < 60) continue;
           const x = (i / 4) % width;
           const y = Math.floor(i / 4 / width);
@@ -250,7 +343,6 @@ async function inksMeet(page: Page, shown: Buffer, without: Buffer[]): Promise<b
         }
         return box;
       });
-      return Math.min(a!.right, b!.right) - Math.max(a!.left, b!.left) >= 3 && Math.min(a!.bottom, b!.bottom) - Math.max(a!.top, b!.top) >= 3;
     }, [shown, ...without].map((picture) => picture.toString('base64')));
   } finally {
     await lab.close();
