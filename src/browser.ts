@@ -1,4 +1,4 @@
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Page, type Response } from 'playwright-core';
 import { findProblems, type Kind } from './checks.ts';
 
 export interface Finding {
@@ -10,14 +10,19 @@ export interface Finding {
   widths: number[];
   /** A picture of it at the first of these widths, as PNG. */
   picture?: Buffer;
+  /** The other pages that have the very same problem. */
+  alsoOn: string[];
 }
 
 export interface PageResult {
   url: string;
+  language?: string;
   title: string;
   findings: Finding[];
+  /** How many more it has that an earlier page has too, and that are only told there. */
+  repeated: number;
   /** Why the page couldn't be checked, at the widths where it couldn't. */
-  errors: { width: number; message: string }[];
+  errors: { widths: number[]; message: string }[];
 }
 
 /** Takes Playwright's own browser, or else the Chrome or Edge that is installed. */
@@ -32,14 +37,45 @@ export async function openBrowser(): Promise<Browser> {
   throw new Error('No browser found. Install Chrome, or run: npx playwright-core install chromium');
 }
 
+/** The address of a page in another language: the one the page links to, or its own if it follows the browser's language. */
+export async function findLanguage(browser: Browser, url: string, language: string): Promise<{ url: string; error?: string }> {
+  const context = await browser.newContext({ locale: language });
+  try {
+    const page = await context.newPage();
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    refuseErrorPage(response);
+    const { own, versions } = await page.evaluate(() => ({
+      own: document.documentElement.lang,
+      versions: [...document.querySelectorAll<HTMLLinkElement>('link[rel~=alternate][hreflang]')].map((link) => ({ language: link.hreflang, url: link.href })),
+    }));
+    const wanted = language.toLowerCase();
+    const same = (other: string) => other.toLowerCase() === wanted;
+    const similar = (other: string) => other.toLowerCase().split(/[-_]/)[0] === wanted.split('-')[0];
+    // Only web addresses: a page must not be able to point the check at a file on this computer.
+    const linked = versions.filter((v) => /^https?:/.test(v.url));
+    const version = linked.find((v) => same(v.language)) ?? linked.find((v) => similar(v.language));
+    if (version) return { url: version.url };
+    if (similar(own)) return { url };
+    return { url, error: `No version in “${language}” found: the page ${own ? `is in “${own}”` : "doesn't say which language it is in"} and links to no other.` };
+  } catch (e) {
+    return { url, error: firstLine(e) };
+  } finally {
+    await context.close();
+  }
+}
+
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
-export async function checkPage(browser: Browser, url: string, widths: number[]): Promise<PageResult> {
-  const visits = await Promise.all(widths.map((width) => visit(browser, url, width)));
-  const result: PageResult = { url, title: visits.find((v) => v.title)?.title ?? '', findings: [], errors: [] };
+export async function checkPage(browser: Browser, url: string, widths: number[], language?: string): Promise<PageResult> {
+  const visits = await Promise.all(widths.map((width) => visit(browser, url, width, language)));
+  const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
   for (const { width, error, findings } of visits) {
-    if (error) result.errors.push({ width, message: error });
+    if (error) {
+      const known = result.errors.find((e) => e.message === error);
+      if (known) known.widths.push(width);
+      else result.errors.push({ widths: [width], message: error });
+    }
     for (const finding of findings) {
-      const known = result.findings.find((f) => f.kind === finding.kind && f.where === finding.where && f.text === finding.text);
+      const known = result.findings.find((f) => sameProblem(f, finding));
       if (!known) result.findings.push(finding);
       else if (!known.widths.includes(width)) known.widths.push(width);
     }
@@ -47,13 +83,18 @@ export async function checkPage(browser: Browser, url: string, widths: number[])
   return result;
 }
 
-async function visit(browser: Browser, url: string, width: number) {
+export const sameProblem = (a: Finding, b: Finding) => a.kind === b.kind && a.where === b.where && a.text === b.text;
+
+const firstLine = (error: unknown) => (error as Error).message.split('\n')[0]!;
+
+async function visit(browser: Browser, url: string, width: number, language?: string) {
   const phone = width < 600;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 780 : 900 },
     isMobile: phone,
     hasTouch: phone,
     reducedMotion: 'reduce',
+    locale: language,
   });
   const findings: Finding[] = [];
   let title = '';
@@ -64,10 +105,10 @@ async function visit(browser: Browser, url: string, width: number) {
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
     for (const { box, ...problem } of await page.evaluate(findProblems)) {
-      findings.push({ ...problem, widths: [width], picture: await photograph(page, box) });
+      findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
   } catch (e) {
-    error = (e as Error).message.split('\n')[0]!;
+    error = firstLine(e);
   } finally {
     await context.close();
   }
@@ -77,10 +118,14 @@ async function visit(browser: Browser, url: string, width: number) {
 /** The titles of the usual checks for robots. Some of them come with a normal 200. */
 const robotCheck = /^(just a moment|client challenge|attention required|access denied|are you a robot|checking your browser|security check|human verification|verify you are human)\b/i;
 
+/** An error page or a check for robots says nothing about the layout of the real page. */
+function refuseErrorPage(response: Response | null) {
+  if (response && response.status() >= 400) throw new Error(`The server answered ${response.status()}.`);
+}
+
 async function open(page: Page, url: string) {
   const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
-  // An error page or a check for robots says nothing about the layout of the real page.
-  if (response && response.status() >= 400) throw new Error(`The server answered ${response.status()}.`);
+  refuseErrorPage(response);
   await page.evaluate(async () => {
     await document.fonts.ready;
     // Scroll through once, for everything that only loads when it comes into view.

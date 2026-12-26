@@ -44,15 +44,23 @@ It leaves alone what is done on purpose: ellipses, sliders, boxes that scroll, h
 ```bash
 layoutsnag example.com                          # one page
 layoutsnag example.com example.com/pricing      # several pages
+layoutsnag example.com --site                   # the pages in the site's sitemap
+layoutsnag example.com/docs --site              # only those below /docs
+layoutsnag example.com --languages de,fr        # the German and French versions
 layoutsnag localhost:3000 --widths 320,1920     # your own widths
 ```
 
 | Option | Default | |
 | --- | --- | --- |
+| `--site` | off | Takes the pages from the sitemap. A problem that several pages share is told once |
+| `--limit` | `25` | The most pages to take from a sitemap. If it lists more, they are spread over the whole list |
+| `--languages` | | Follows the page's own links to its translations (`hreflang`), or else asks for the language as a browser does |
 | `--widths` | `360,768,1280` | Screen widths in pixels |
 | `--out` | `layoutsnag-report` | Folder for the report, one HTML file with everything in it |
 
 It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn't be checked, so it can run in CI.
+
+Translations are where layouts break most easily: a German word can be twice as long as the English one it replaces.
 
 ## Run it from the repository
 
