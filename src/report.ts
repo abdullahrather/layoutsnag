@@ -15,6 +15,9 @@ export const atWidths = (widths: number[]) => `${widths.join(', ')} px`;
 // Everything that comes from a page goes through this: the page may belong to anybody.
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+// The same drawing as assets/logo.svg, in the colours of the report.
+const logo = `<svg width="44" height="44" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" aria-hidden="true"><rect x="8" y="10" width="40" height="44" rx="8"/><path d="M19 24h17"/><path stroke="#F4502F" d="M19 39h38"/></svg>`;
+
 /** The report as one HTML file that needs nothing else, so it can be sent or kept as it is. */
 export function htmlReport(results: PageResult[], widths: number[]): string {
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
@@ -52,7 +55,7 @@ ${cards.join('\n')}
 * { box-sizing: border-box; margin: 0; }
 body { background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; overflow-wrap: break-word; }
 main { max-width: 1120px; margin: 0 auto; padding: 48px 20px 80px; }
-h1 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; letter-spacing: -.03em; }
+h1 { margin-top: 20px; font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; letter-spacing: -.03em; }
 h2 { font-size: 1.35rem; letter-spacing: -.01em; }
 h3 { font-size: 1.05rem; color: var(--red); }
 section { margin-top: 48px; }
@@ -71,6 +74,7 @@ code { font: .8125rem/1.5 ui-monospace, monospace; }
 .clean { color: var(--green); margin-top: 12px; }
 </style>
 <main>
+${logo}
 <h1>${total ? `${count(total, 'problem')} found` : results.some((r) => r.errors.length) ? 'Not everything was checked' : 'Nothing found'}</h1>
 <p class="lead">${count(results.length, 'page')} at ${atWidths(widths)}, checked by <a href="https://github.com/abdullahrather/layoutsnag">layoutsnag</a>.</p>
 ${pages.join('\n')}
