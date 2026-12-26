@@ -128,3 +128,21 @@ test('says where a word breaks', async () => {
   assert.equal(problem!.where, '#filters > b.label');
   assert.equal(problem!.text, 'Accepted');
 });
+
+test('gives a text its colour back when no picture can be taken of the page without it', async () => {
+  const context = await browser.newContext({ viewport: { width: 400, height: 600 } });
+  const page = await context.newPage();
+  try {
+    await page.setContent('<!doctype html><div style="width:50px;overflow-wrap:anywhere;color:rgb(1,2,3)">Accepted</div>');
+    const [problem] = await page.evaluate(findProblems);
+    const take = page.screenshot.bind(page);
+    page.screenshot = async (options) => {
+      if (await page.evaluate(() => !!document.querySelector('[data-layoutsnag-ink]'))) throw new Error('Timeout');
+      return take(options);
+    };
+    assert.equal(await isPainted(page, 0, problem!.box), true);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('div')!).color), 'rgb(1, 2, 3)');
+  } finally {
+    await context.close();
+  }
+});

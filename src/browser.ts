@@ -181,9 +181,12 @@ export async function isPainted(page: Page, index: number, box: Box): Promise<bo
     if (!still && count > 1) return false;
     const without: Buffer[] = [];
     for (let i = 0; i < count; i++) {
-      await setInk(page, index, i, false);
-      without.push(await take());
-      await setInk(page, index, i, true);
+      try {
+        await setInk(page, index, i, false);
+        without.push(await take());
+      } finally {
+        await setInk(page, index, i, true);
+      }
     }
     if (without.some((picture) => picture.equals(shown))) return false;
     return count < 2 || (await inksMeet(page, shown, without));
