@@ -252,7 +252,8 @@ export async function findLostInDark(page: Page, url: string, width: number): Pr
   // The rest of a page that is lost in this many places is no news.
   for (const { key, index, box } of await read()) if (asked.delete(key) && ((await contrastSeen(page, index, box)) ?? 0) >= readable) sure.add(key);
   if (!sure.size) return [];
-  // Some pages only look at the setting while they load.
+  // Some pages only look at the setting while they load. Left first, a page can't load itself again in between.
+  await page.goto('about:blank');
   await page.emulateMedia({ colorScheme: 'dark' });
   await open(page, url);
   const findings: Finding[] = [];
