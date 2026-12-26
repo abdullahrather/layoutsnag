@@ -1,0 +1,46 @@
+{
+  "name": "layoutsnag",
+  "version": "0.0.0",
+  "description": "Finds broken layouts on any website with one command.",
+  "keywords": [
+    "layout",
+    "responsive",
+    "overflow",
+    "css",
+    "testing",
+    "playwright",
+    "cli",
+    "localization"
+  ],
+  "homepage": "https://github.com/abdullahrather/layoutsnag#readme",
+  "bugs": "https://github.com/abdullahrather/layoutsnag/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/abdullahrather/layoutsnag.git"
+  },
+  "license": "MIT",
+  "author": "Abdullah Rather (https://abdullahrather.com)",
+  "type": "module",
+  "bin": {
+    "layoutsnag": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
