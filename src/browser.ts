@@ -337,7 +337,8 @@ export async function open(page: Page, url: string) {
     // Phones zoom out when a page is too wide, which would make the pictures tiny.
     const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
     if (viewport && !/minimum-scale/.test(viewport.content)) viewport.content += ',minimum-scale=1';
-    await document.fonts.ready;
+    // Safari's engine waits for ever for a font that never arrives.
+    await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))]);
     // Scroll through once, for everything that only loads when it comes into view.
     for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 15_000); y += innerHeight) {
       scrollTo({ top: y, behavior: 'instant' });
