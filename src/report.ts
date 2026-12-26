@@ -21,7 +21,10 @@ const logo = `<svg width="44" height="44" viewBox="0 0 64 64" fill="none" stroke
 /** The report as one HTML file that needs nothing else, so it can be sent or kept as it is. */
 export function htmlReport(results: PageResult[], widths: number[]): string {
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
-  const pages = results.map((result) => {
+  // On a whole site, the pages with something to see come first and the clean ones are only counted.
+  const notable = results.length > 10 ? results.filter((r) => r.findings.length || r.errors.length) : results;
+  const rest = results.length - notable.length;
+  const pages = notable.map((result) => {
     const cards = result.findings.map(
       (f) => `<article>
   ${f.picture ? `<div class="picture"><img loading="lazy" alt="" src="data:image/png;base64,${f.picture.toString('base64')}"></div>` : ''}
@@ -30,14 +33,15 @@ export function htmlReport(results: PageResult[], widths: number[]): string {
     <p>${escape(f.detail)}</p>
     ${f.text ? `<blockquote>${escape(f.text)}</blockquote>` : ''}
     <p class="small"><span>${atWidths(f.widths)}</span> <code>${escape(f.where)}</code></p>
+    ${f.alsoOn.length ? `<details class="small"><summary>Also on ${count(f.alsoOn.length, 'other page')}</summary><ul>${f.alsoOn.map((url) => `<li>${escape(url)}</li>`).join('')}</ul></details>` : ''}
   </div>
 </article>`,
     );
-    const errors = result.errors.map((e) => `<p class="error">Not checked at ${e.width} px: ${escape(e.message)}</p>`);
+    const errors = result.errors.map((e) => `<p class="error">Not checked at ${atWidths(e.widths)}: ${escape(e.message)}</p>`);
     const clean = !cards.length && !errors.length ? '<p class="clean">Nothing found.</p>' : '';
     return `<section>
 <h2>${escape(result.title || result.url)}</h2>
-<p class="small"><a href="${escape(result.url)}" rel="noreferrer">${escape(result.url)}</a></p>
+<p class="small"><a href="${escape(result.url)}" rel="noreferrer">${escape(result.url)}</a>${result.language ? ` · ${escape(result.language)}` : ''}</p>
 ${errors.join('\n')}${clean}
 <div class="cards">
 ${cards.join('\n')}
@@ -69,6 +73,8 @@ article { background: var(--card); border: 1px solid var(--line); border-radius:
 .picture img { max-width: 100%; max-height: 236px; border-radius: 6px; }
 .about { padding: 16px 18px 18px; display: grid; gap: 8px; min-width: 0; }
 blockquote { border-left: 3px solid var(--line); padding-left: 10px; }
+summary { cursor: pointer; }
+details ul { padding-left: 18px; }
 code { font: .8125rem/1.5 ui-monospace, monospace; }
 .error { color: var(--red); margin-top: 12px; }
 .clean { color: var(--green); margin-top: 12px; }
@@ -78,6 +84,7 @@ ${logo}
 <h1>${total ? `${count(total, 'problem')} found` : results.some((r) => r.errors.length) ? 'Not everything was checked' : 'Nothing found'}</h1>
 <p class="lead">${count(results.length, 'page')} at ${atWidths(widths)}, checked by <a href="https://github.com/abdullahrather/layoutsnag">layoutsnag</a>.</p>
 ${pages.join('\n')}
+${rest ? `<p class="clean">Nothing new on ${rest === 1 ? 'the other page' : `the other ${rest} pages`}.</p>` : ''}
 </main>
 </html>
 `;

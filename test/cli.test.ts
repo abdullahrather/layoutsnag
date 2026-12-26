@@ -12,6 +12,16 @@ const pages: Record<string, string> = {
   '/robots': '<title>Just a moment...</title><p>One second</p>',
   '/bad': `<title>Bad &lt;img src=x&gt; page</title><div style="width:50px;overflow-wrap:anywhere">Accepted</div>
     <div style="width:700px">&lt;script&gt;alert(1)&lt;/script&gt;</div>`,
+  '/shop': '<title>Shop</title><nav style="width:50px;overflow-wrap:anywhere">Accepted</nav>',
+  '/shop/a?x=1&y=2': '<title>A</title><nav style="width:50px;overflow-wrap:anywhere">Accepted</nav>',
+  '/shop/b': '<title>B</title><p>Fine</p>',
+  '/shopping': '<title>Not below the shop</title>',
+  '/robots.txt': 'User-agent: *\nSitemap: http://HOST/index.xml',
+  '/index.xml': '<sitemapindex><sitemap><loc>http://HOST/pages.xml</loc></sitemap></sitemapindex>',
+  '/pages.xml': `<urlset>${['shop', 'shop/a?x=1&amp;y=2', 'shop/b', 'shopping'].map((p) => `<url><loc>https://shop.example/${p}</loc></url>`).join('')}
+    <url><loc>file:///etc/passwd</loc></url></urlset>`,
+  '/en': `<html lang="en"><title>English</title><link rel="alternate" hreflang="de-DE" href="/de"><link rel="alternate" hreflang="fr" href="file:///etc/passwd"><p>Hello</p>`,
+  '/de': '<html lang="de"><title>Deutsch</title><p>Hallo</p>',
 };
 let server: Server;
 let base: string;
@@ -20,6 +30,15 @@ let out: string;
 before(async () => {
   server = createServer((request, response) => {
     const page = pages[request.url!];
+    if (request.url === '/follows') {
+      const language = request.headers['accept-language']!.slice(0, 2);
+      response.end(`<!doctype html><html lang="${language === 'it' ? 'it' : 'en'}"><title>In ${language}</title>`);
+      return;
+    }
+    if (/\.(txt|xml)$/.test(request.url!) && page) {
+      response.end(page.replaceAll('HOST', request.headers.host!));
+      return;
+    }
     response.writeHead(page ? 200 : 403, { 'content-type': 'text/html' });
     response.end(`<!doctype html><meta name="viewport" content="width=device-width">${page ?? 'Are you a robot?'}`);
   });
@@ -72,11 +91,45 @@ test('does not call a check for robots a clean page', async () => {
   assert.doesNotMatch(text, /Nothing found/);
 });
 
+test('checks the pages of a sitemap below the address, and tells the same problem once', async () => {
+  const { code, text } = await run(`${base}/shop`, '--site', '--widths', '800', '--out', join(out, 'site'));
+  assert.equal(code, 1, text);
+  assert.match(text, /lists 3 pages\./);
+  assert.match(text, /shop\/a\?x=1&y=2 {2}A\n {2}1 problem that an earlier page has too\./);
+  assert.match(text, /1 problem on 3 pages\./);
+  assert.match(await readFile(join(out, 'site', 'index.html'), 'utf8'), /Also on 1 other page</);
+});
+
+test('takes pages from the whole sitemap when there are too many', async () => {
+  const { text } = await run(base, '--site', '--limit', '2', '--widths', '800', '--out', join(out, 'limit'));
+  assert.match(text, /lists 4 pages\. Checking 2 of them/);
+  assert.match(text, /\/shop {2}Shop/);
+  assert.match(text, /\/shop\/b {2}B/);
+});
+
+test('says when there is no sitemap', async () => {
+  const { code, text } = await run(`${base}/nowhere`, '--site');
+  assert.equal(code, 2);
+  assert.match(text, /No sitemap with pages at or below/);
+});
+
+test('finds the page in other languages', async () => {
+  const { code, text } = await run(`${base}/en`, `${base}/follows`, '--languages', 'de,it,fr', '--widths', '800', '--out', join(out, 'languages'));
+  assert.equal(code, 2, text);
+  assert.match(text, /\/de \(de\) {2}Deutsch\n {2}Nothing found/); // linked
+  assert.match(text, /\/follows \(it\) {2}In it\n {2}Nothing found/); // follows the browser
+  assert.match(text, /\/follows \(de\)\n {2}Not checked at 800 px: No version in “de” found: the page is in “en”/);
+  assert.match(text, /\/en \(fr\)\n {2}Not checked/); // a link to a file is not followed
+  assert.doesNotMatch(text, /passwd/);
+});
+
 test('explains wrong input', async () => {
   for (const [args, message] of [
     [[], /Which page\?/],
     [['ftp://example.com'], /Not an address/],
     [['example.com', '--widths', '12'], /Not a list of widths/],
+    [['example.com', '--languages', 'german!'], /Not a list of languages/],
+    [['example.com', '--limit', '0'], /Not a number of pages/],
     [['example.com', '--wat'], /--wat/],
   ] as [string[], RegExp][]) {
     const { code, text } = await run(...args);
