@@ -53,16 +53,23 @@ export function findProblems(): Problem[] {
       const { width, height } = e.getBoundingClientRect();
       // The usual ways to keep a text for screen readers only, or to put a picture in its place.
       if (/inset\((50|100)%/.test(style.clipPath)) return false;
-      if (style.clip !== 'auto' && style.position === 'absolute') return false;
+      if (style.clip !== 'auto' && /absolute|fixed/.test(style.position)) return false;
       if (style.overflow !== 'visible' && (width <= 2 || height <= 2)) return false;
       const indent = Math.abs(parseFloat(style.textIndent));
       if (indent > (style.textIndent.endsWith('%') ? 60 : Math.max(width * 0.9, 100))) return false;
       return e.getAttribute('aria-hidden') !== 'true' && !(e as HTMLElement).inert;
     });
   };
+  // What changes its colour stays where it is; everything else that is animated may be on its way.
+  const onlyColours = /^(offset|computedOffset|easing|composite)$|color|background|shadow|outline|fill|stroke|filter/i;
   const isMoving = (element: Element) =>
-    upwards(element).some((e) => e.getAnimations().some((animation) => animation.playState === 'running'));
-  const isPinned = (element: Element) => upwards(element).some((e) => /fixed|sticky/.test(css(e).position));
+    upwards(element).some((e) =>
+      e.getAnimations().some(({ playState, effect }) => {
+        const frames = effect instanceof KeyframeEffect ? effect.getKeyframes() : [];
+        return playState === 'running' && !(frames.length && frames.every((frame) => Object.keys(frame).every((name) => onlyColours.test(name))));
+      }),
+    );
+  const pinnedBy = (element: Element) => upwards(element).find((e) => /fixed|sticky/.test(css(e).position));
 
   /** What is left of an area after the boxes around it have cut it off. */
   const visiblePart = (element: Element, area: Edges): Edges | undefined => {
@@ -104,7 +111,10 @@ export function findProblems(): Problem[] {
     const line = text.trim().replace(/\s+/g, ' ');
     return line.length > length ? `${line.slice(0, length - 1)}…` : line;
   };
-  const report = (kind: Kind, element: Element, area: Edges, text: string, detail: string) =>
+  // The elements of each problem, for whoever looks at the page after this.
+  const involved: Element[][] = ((window as unknown as { layoutsnag: Element[][] }).layoutsnag = []);
+  const report = (kind: Kind, element: Element, area: Edges, text: string, detail: string, other?: Element) => {
+    involved.push(other ? [element, other] : [element]);
     problems.push({
       kind,
       where: pathTo(element),
@@ -112,16 +122,20 @@ export function findProblems(): Problem[] {
       detail,
       box: { x: area.left + scrollX, y: area.top + scrollY, width: area.right - area.left, height: area.bottom - area.top },
     });
+  };
 
   // The page scrolls sideways: name the outermost element that is too wide.
   const extra = root.scrollWidth - screenWidth;
   if (extra > 2 && ![root, document.body].some((e) => cuts(css(e).overflowX))) {
-    let widest: { element: Element; area: Edges } | undefined;
+    let widest: { element: Element; area: Edges; shown: boolean } | undefined;
     for (const element of document.body.querySelectorAll('*')) {
       const box = element.getBoundingClientRect();
       if (box.right <= screenWidth + 2 || !box.width || !box.height || css(element).position === 'fixed') continue;
       const area = visiblePart(element, box);
-      if (area && area.right > screenWidth + 2 && (!widest || area.right > widest.area.right + 1)) widest = { element, area };
+      if (!area || area.right <= screenWidth + 2) continue;
+      // A closed menu can be what makes the page wide, but something that can be seen is the better one to name.
+      const shown = element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+      if (!widest || (shown && !widest.shown) || (shown === widest.shown && area.right > widest.area.right + 1)) widest = { element, area, shown };
     }
     if (widest) {
       const text = widest.element instanceof HTMLElement ? widest.element.innerText : '';
@@ -138,7 +152,8 @@ export function findProblems(): Problem[] {
     if (!isShown(element) || isMoving(element)) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
-    const rects = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1);
+    // Links that wait outside the page until the keyboard gets to them can't be seen there.
+    const rects = [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1 && r.right > 0 && r.bottom + scrollY > 0);
     if (rects.length) pieces.push({ node, element, rects });
   }
 
@@ -155,7 +170,12 @@ export function findProblems(): Problem[] {
     for (const match of node.data.matchAll(/\p{Script=Latin}{4,24}/gu)) {
       const [word] = match;
       const end = match.index + word.length;
-      if (/[\w@/\\._-]$/.test(node.data.slice(0, match.index)) || /^([\w@/\\_-]|\.\w)/.test(node.data.slice(end))) continue;
+      const before = /\S*$/.exec(node.data.slice(0, match.index))![0];
+      const after = /^\S*/.exec(node.data.slice(end))![0];
+      if (/[\w@/\\._-]$/.test(before) || /^([\w@/\\_-]|\.\w)/.test(after)) {
+        // Words joined by a hyphen are still words, unless they are part of an address or a name in code.
+        if (!/^[^\p{L}]*\p{L}+(-\p{L}+){1,2}[^\p{L}]*$/u.test(before + word + after)) continue;
+      }
       const first = letter(node, match.index);
       const last = letter(node, end - 1);
       const nextLine = first.top + first.height * 0.6;
@@ -168,6 +188,17 @@ export function findProblems(): Problem[] {
       return;
     }
   };
+
+  /** Whether an element is, or is in, one of a row of things that goes on past the edges: a slider or a ticker. */
+  const isInRow = (inside: Element[], line: DOMRect, edges: { left: number; right: number }) =>
+    inside.some(
+      (e) =>
+        /slide|swiper|carousel|slick|splide|marquee|ticker/i.test(e.getAttribute('class') ?? '') ||
+        [e.previousElementSibling, e.nextElementSibling].some((next) => {
+          const box = next?.getBoundingClientRect();
+          return box && box.width > 0 && box.top < line.bottom && box.bottom > line.top && (box.left >= edges.right || box.right <= edges.left);
+        }),
+    );
 
   // One box is reported once, however many texts it holds.
   const reported = new Set<Element>();
@@ -186,7 +217,8 @@ export function findProblems(): Problem[] {
         const atSide = Math.max(text.right - box.right, box.left - text.left);
         const visible = Math.min(text.right, box.right) - Math.max(text.left, box.left);
         // Sliders cut off whole slides, and pictures of an app show only a corner of it, both on purpose.
-        const onPurpose = !onlyThisText && (e.scrollWidth > box.width * 1.6 || (tooWide && tooHigh));
+        const path = upwards(element);
+        const onPurpose = !onlyThisText && (e.scrollWidth > box.width * 1.6 || (tooWide && tooHigh) || isInRow(path.slice(0, path.indexOf(e)), rects[0]!, box));
         const halfLine = rects.find((r) => r.top >= box.top - 2 && r.top < box.bottom - 2 && r.bottom > box.bottom + r.height * 0.3);
         if (cuts(style.overflowX) && atSide > 3 && visible > 8 && !onPurpose) {
           reported.add(e);
@@ -196,6 +228,21 @@ export function findProblems(): Problem[] {
           report('cut-off-text', element, box, node.data, `${Math.round(halfLine.bottom - box.bottom)}px are hidden below.`);
         }
       }
+      return;
+    }
+  };
+
+  // A page that can't be scrolled sideways loses whatever is past the edge of the screen.
+  const pageCuts = [root, document.body].some((e) => cuts(css(e).overflowX));
+  const findTextPastScreen = ({ node, element, rects }: Piece) => {
+    if (!pageCuts || upwards(element).some((e) => reported.has(e)) || boxesAround(element).some((e) => css(e).overflowX !== 'visible')) return;
+    for (const rect of rects) {
+      const hidden = Math.max(rect.right - screenWidth, -rect.left);
+      const visible = Math.min(rect.right, screenWidth) - Math.max(rect.left, 0);
+      if (hidden < 4 || visible < 8) continue;
+      if (isInRow(upwards(element).filter((e) => e !== document.body && e !== root), rect, { left: 0, right: screenWidth })) return;
+      reported.add(element);
+      report('cut-off-text', element, around([{ left: Math.max(rect.left, 0), right: Math.min(rect.right, screenWidth), top: rect.top, bottom: rect.bottom }]), node.data, `${Math.round(hidden)}px are past the edge of the screen.`);
       return;
     }
   };
@@ -225,29 +272,31 @@ export function findProblems(): Problem[] {
 
   const findOverlaps = () => {
     const lines = pieces
-      .filter(({ element }) => !isPinned(element))
-      .flatMap(({ node, element, rects }) =>
-        rects.flatMap((rect) => {
+      .flatMap(({ node, element, rects }) => {
+        const pinned = pinnedBy(element);
+        return rects.flatMap((rect) => {
           const area = visiblePart(element, rect);
-          return area ? [{ node, element, area }] : [];
-        }),
-      )
+          return area ? [{ node, element, area, pinned }] : [];
+        });
+      })
       .sort((a, b) => a.area.top - b.area.top);
     const seen = new Set<string>();
     for (const [index, a] of lines.entries()) {
       for (let j = index + 1; j < lines.length && lines[j]!.area.top < a.area.bottom; j++) {
         const b = lines[j]!;
+        // Fixed headers and banners lie over the page on purpose, but not over themselves.
+        if (a.pinned !== b.pinned) continue;
         if (a.element.contains(b.element) || b.element.contains(a.element)) continue;
         const left = Math.max(a.area.left, b.area.left);
         const width = Math.min(a.area.right, b.area.right) - left;
         const height = Math.min(a.area.bottom, b.area.bottom) - b.area.top;
-        if (width < 6 || height < 0.45 * Math.min(a.area.bottom - a.area.top, b.area.bottom - b.area.top)) continue;
+        if (width < 6 || height < 5 || height < 0.45 * Math.min(a.area.bottom - a.area.top, b.area.bottom - b.area.top)) continue;
         const pair = `${pathTo(a.element)}|${pathTo(b.element)}`;
         if (seen.has(pair)) continue;
 
         // Ask the browser what is there. Something solid between the two hides the lower one.
         const middle = b.area.top + height / 2;
-        scrollTo({ top: middle - innerHeight / 2, behavior: 'instant' });
+        if (!a.pinned) scrollTo({ top: middle - innerHeight / 2, behavior: 'instant' });
         const stack = document.elementsFromPoint(left + width / 2, middle - scrollY);
         scrollTo({ top: 0, behavior: 'instant' });
         const depths = [a, b].map(({ element }) => stack.findIndex((e) => element.contains(e))).sort((x, y) => x - y);
@@ -255,7 +304,7 @@ export function findProblems(): Problem[] {
         const between = stack.slice(depths[0], depths[1]);
         if (between.some((e) => !isTransparent(css(e).backgroundColor) || css(e).backgroundImage !== 'none' || e.matches('img,video,canvas'))) continue;
         seen.add(pair);
-        report('overlapping-text', b.element, around([a.area, b.area]), `${short(a.node.data, 38)} × ${short(b.node.data, 38)}`, `${Math.round(width)} × ${Math.round(height)}px lie on top of each other.`);
+        report('overlapping-text', b.element, around([a.area, b.area]), `${short(a.node.data, 38)} × ${short(b.node.data, 38)}`, `${Math.round(width)} × ${Math.round(height)}px lie on top of each other.`, a.element);
       }
     }
   };
@@ -264,6 +313,7 @@ export function findProblems(): Problem[] {
     findBrokenWord(piece);
     findCutOffText(piece);
     findTextOutsideBox(piece);
+    findTextPastScreen(piece);
   }
   findOverlaps();
   return problems;

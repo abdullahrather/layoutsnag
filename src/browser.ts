@@ -68,7 +68,13 @@ export async function findLanguage(browser: Browser, url: string, language: stri
 
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
 export async function checkPage(browser: Browser, url: string, widths: number[], language?: string): Promise<PageResult> {
-  const visits = await Promise.all(widths.map((width) => visit(browser, url, width, language)));
+  const visits = await Promise.all(
+    widths.map(async (width) => {
+      const first = await visit(browser, url, width, language);
+      // Some pages load themselves once more, just when they are looked at.
+      return /Execution context was destroyed|because of a navigation/.test(first.error ?? '') ? visit(browser, url, width, language) : first;
+    }),
+  );
   const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
   for (const { width, error, findings } of visits) {
     if (error) {
@@ -106,7 +112,8 @@ async function visit(browser: Browser, url: string, width: number, language?: st
     await open(page, url);
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
-    for (const { box, ...problem } of await page.evaluate(findProblems)) {
+    for (const [index, { box, ...problem }] of (await page.evaluate(findProblems)).entries()) {
+      if (problem.kind !== 'sideways-scroll' && !(await isPainted(page, index, box))) continue;
       findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
   } catch (e) {
@@ -118,17 +125,20 @@ async function visit(browser: Browser, url: string, width: number, language?: st
 }
 
 /** The titles of the usual checks for robots. Some of them come with a normal 200. */
-const robotCheck = /^(just a moment|client challenge|attention required|access denied|are you a robot|checking your browser|security check|human verification|verify you are human)\b/i;
+export const robotCheck = /^(just a moment|client challenge|attention required|access denied|are you a robot|checking your browser|security check|human verification|verify you are human)\b/i;
 
 /** An error page or a check for robots says nothing about the layout of the real page. */
 function refuseErrorPage(response: Response | null) {
   if (response && response.status() >= 400) throw new Error(`The server answered ${response.status()}.`);
 }
 
-async function open(page: Page, url: string) {
+export async function open(page: Page, url: string) {
   const response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
   refuseErrorPage(response);
   await page.evaluate(async () => {
+    // Phones zoom out when a page is too wide, which would make the pictures tiny.
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
+    if (viewport && !/minimum-scale/.test(viewport.content)) viewport.content += ',minimum-scale=1';
     await document.fonts.ready;
     // Scroll through once, for everything that only loads when it comes into view.
     for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 15_000); y += innerHeight) {
@@ -142,12 +152,50 @@ async function open(page: Page, url: string) {
 
 type Box = { x: number; y: number; width: number; height: number };
 
+/**
+ * Whether the texts of a problem can be seen at all. There are too many ways to hide a text to know them all, so this
+ * takes the colour out of it and looks whether the picture changes.
+ */
+export async function isPainted(page: Page, index: number, box: Box): Promise<boolean> {
+  const clip = await page.evaluate((box) => {
+    scrollTo({ left: 0, top: box.y - Math.max(0, (innerHeight - box.height) / 2), behavior: 'instant' });
+    const x = Math.max(0, box.x - scrollX);
+    const y = Math.max(0, box.y - scrollY);
+    return { x, y, width: Math.min(innerWidth - x, box.width), height: Math.min(innerHeight - y, box.height) };
+  }, box);
+  if (clip.width < 1 || clip.height < 1) return false;
+  const count = await page.evaluate((index) => (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index]!.length, index);
+  for (let i = 0; i < count; i++) {
+    try {
+      const shown = await page.screenshot({ clip, timeout: 10_000 });
+      await page.evaluate(([index, i]) => {
+        const element = (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index!]![i!]!;
+        const style = document.createElement('style');
+        style.id = 'layoutsnag-ink';
+        style.textContent = '[data-layoutsnag-ink], [data-layoutsnag-ink] * { transition: none !important; color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; background-clip: border-box !important }';
+        const home = element.getRootNode();
+        (home instanceof ShadowRoot ? home : document.head).append(style);
+        element.setAttribute('data-layoutsnag-ink', '');
+      }, [index, i]);
+      const without = await page.screenshot({ clip, timeout: 10_000 });
+      if (shown.equals(without)) return false;
+    } catch {
+      return true; // Better a problem too many than one kept quiet.
+    } finally {
+      await page.evaluate(([index, i]) => {
+        const element = (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index!]![i!]!;
+        element.removeAttribute('data-layoutsnag-ink');
+        const home = element.getRootNode();
+        (home instanceof ShadowRoot ? home : document).querySelector('#layoutsnag-ink')?.remove();
+      }, [index, i]);
+    }
+  }
+  return true;
+}
+
 /** The problem with a frame around it, and enough of the page to recognise the place. */
 async function photograph(page: Page, box: Box): Promise<Buffer | undefined> {
   const clip = await page.evaluate((box) => {
-    // Phones zoom out when a page is too wide, which would make the picture tiny.
-    const viewport = document.querySelector('meta[name=viewport]');
-    if (viewport && !/minimum-scale/.test((viewport as HTMLMetaElement).content)) (viewport as HTMLMetaElement).content += ',minimum-scale=1';
     // In the middle of the screen, where fixed headers don't cover it.
     scrollTo({ left: box.x + box.width - innerWidth, top: box.y - Math.max(80, (innerHeight - box.height) / 2), behavior: 'instant' });
     const frame = document.createElement('div');
@@ -166,7 +214,14 @@ async function photograph(page: Page, box: Box): Promise<Buffer | undefined> {
     };
   }, box);
   try {
-    return await page.screenshot({ clip, timeout: 10_000 });
+    // A page that isn't made for phones is zoomed out there, and what is on the screen can only be told from the whole page.
+    return await page.screenshot({ clip, timeout: 10_000 }).catch(() =>
+      page.screenshot({
+        fullPage: true,
+        clip: { x: Math.max(0, box.x - 80), y: Math.max(0, box.y - 60), width: Math.max(box.width + 160, 360), height: Math.min(box.height + 120, 480) },
+        timeout: 10_000,
+      }),
+    );
   } catch {
     return undefined; // The finding is worth telling without a picture too.
   } finally {
