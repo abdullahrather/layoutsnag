@@ -373,6 +373,14 @@ export function findProblems(): Problem[] {
         const over = pinnedBy(e);
         const dialog = e.closest('dialog, [role=dialog], [aria-modal=true]');
         if ((over && over !== pinned) || (dialog && !dialog.contains(element))) return false;
+        // So do dialogs that lie on the page itself, and stages that fill the screen until somebody scrolls.
+        const layer = upwards(e).find((u) => u.parentElement === document.body);
+        if (layer && !layer.contains(element) && css(layer).position === 'absolute' && layer.querySelector('button, a[href], input, iframe')) return false;
+        const size = e.getBoundingClientRect();
+        if (size.width >= screenWidth && size.height >= innerHeight * 0.9) return false;
+        // A larger button in front starts what is behind it, such as a map or a video.
+        const button = e.closest('button, [role=button]')?.getBoundingClientRect();
+        if (button && button.width > rect.width && button.height > rect.height) return false;
         const label = e.closest('label');
         if (label && (label.control === element || label.contains(element))) return false;
         // A card often has a second link to the same page, which is the one to click.
@@ -386,6 +394,17 @@ export function findProblems(): Problem[] {
       // One point can be a badge. All three mean that nobody can click it.
       if (covers.length < 3) continue;
       const cover = covers[1]!;
+      // Some pages move things out of the way while they are scrolled. What is covered must be so at any place on the screen.
+      const freeAt = (part: number) => {
+        const box = element.getBoundingClientRect();
+        scrollTo({ top: scrollY + (box.top + box.bottom) / 2 - innerHeight * part, behavior: 'instant' });
+        const now = element.getBoundingClientRect();
+        const seen = document.elementFromPoint((now.left + now.right) / 2, (now.top + now.bottom) / 2);
+        return !!seen && (element.contains(seen) || seen.contains(element));
+      };
+      const free = !pinned && [0.15, 0.85].some(freeAt);
+      if (!pinned) scrollTo({ top: 0, behavior: 'instant' });
+      if (free) continue;
       // A see-through layer over a whole card usually is the card's own link.
       if (cover.closest('a[href], button, [onclick], [role=button], [role=link]') && !isPainted(css(cover)) && !cover.matches('img,video,canvas')) continue;
       report('covered-control', element, area, name, `${pathTo(cover)} lies on top of it.`);
