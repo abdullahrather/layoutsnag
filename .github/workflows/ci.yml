@@ -88,6 +88,11 @@ jobs:
           urls: localhost:8002
           compare: localhost:8001
           report-name: new-problem-${{ matrix.node }}
+      - name: Takes the pages and exceptions of the repository
+        run: echo '{"pages":["localhost:8002"],"text-size":120,"ignore":[{"text":"Accepted"}]}' > layoutsnag.json
+      - uses: ./
+        with:
+          report-name: settings-${{ matrix.node }}
       - name: Has nothing to say when nothing changed
         uses: ./
         with:
