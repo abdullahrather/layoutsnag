@@ -77,14 +77,14 @@ It ends with 0 if nothing was found, 1 if something was, and 2 if a page couldn'
 
 ## How well it works
 
-I broke 55 real websites in random places, 1,220 times in all, and layoutsnag found 95 % of it. None of these sites had been used while writing the checks. On the same pages as they are, 17 of 18 findings were real mistakes. [The numbers, and how they are measured](bench/README.md)
+I broke real websites in random places, 1,837 times in all, and layoutsnag found 96 % of it. None of these sites had been used while writing the checks. On the same pages as they are, 24 of 26 findings were real mistakes. [The numbers, and how they are measured](bench/README.md)
 
 ## Limits
 
 - It checks a page as it is right after loading. Menus are opened with `--menus`, but only those that say that they are one.
 - Some sign-ins, such as Google's, refuse a browser that a program has opened. Then `--login` can't help.
 - Some sites show a check for robots instead of the page. layoutsnag says so where it recognises it; the page's title in the output shows what was really checked.
-- It found [95 % of the mistakes planted in real websites](bench/README.md). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
+- It found [96 % of the mistakes planted in real websites](bench/README.md). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
 - Text lost in dark mode isn't part of the numbers above. On 88 real pages it raised no false alarm, and found nothing either.
 - Broken words are found in Latin, Cyrillic, Greek, Hebrew and Arabic script, not in scripts that may break anywhere, such as Chinese, or that write words without spaces, such as Thai.
 

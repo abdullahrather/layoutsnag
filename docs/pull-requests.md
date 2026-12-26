@@ -13,7 +13,7 @@ jobs:
       pull-requests: write # for the comment
     steps:
       # … start your site here, or wait for its preview
-      - uses: abdullahrather/layoutsnag@v0
+      - uses: abdullahrather/layoutsnag@v1
         with:
           urls: localhost:3000
           compare: https://example.com

@@ -1,20 +1,20 @@
 # How well it works
 
-I broke 55 real websites in random places, at three widths and 1,220 times in all, and counted what layoutsnag found. None of these sites had been used while writing the checks.
+I broke real websites in random places, 1,837 times in all, and counted what layoutsnag found: 1,763 of them, or 96 %. The list holds 60 sites that had not been used while writing the checks. Of their 180 pages (three widths each), 129 could be measured; the others turned automated visits away or didn't open in time.
 
 | Planted mistake | Found |
 | --- | --- |
-| Text past the edge of the screen | 112 of 119 (94 %) |
-| Word broken in the middle | 145 of 153 (95 %) |
-| Text cut off | 145 of 155 (94 %) |
-| Text outside its box | 147 of 153 (96 %) |
-| Texts on top of each other | 149 of 154 (97 %) |
-| Button or link is covered | 138 of 142 (97 %) |
-| Button or link off the screen | 113 of 125 (90 %) |
-| Picture is distorted | 99 of 104 (95 %) |
-| Picture is missing | 108 of 115 (94 %) |
+| Text past the edge of the screen | 182 of 190 (96 %) |
+| Word broken in the middle | 218 of 222 (98 %) |
+| Text cut off | 228 of 233 (98 %) |
+| Text outside its box | 226 of 229 (99 %) |
+| Texts on top of each other | 216 of 228 (95 %) |
+| Button or link is covered | 200 of 221 (90 %) |
+| Button or link off the screen | 174 of 182 (96 %) |
+| Picture is distorted | 143 of 145 (99 %) |
+| Picture is missing | 176 of 187 (94 %) |
 
-The same pages as they are gave 18 findings, which I looked at one by one: 17 are real mistakes and one was a false alarm (a moving ticker). The check itself takes about 90 ms per page and width; the rest is loading. Twelve pages of a site at three widths took 7 to 12 seconds on my laptop. Websites change, so your numbers will differ a little.
+The same pages as they are gave 26 findings, which I looked at one by one. 24 are real mistakes. The other two didn't show up a second time; one was a picture whose download had failed. A first run on this list also showed that layoutsnag didn't wait long enough for pictures. That was corrected before these numbers were taken; the checks themselves stayed as they were. The check itself takes about 90 ms per page and width; the rest is loading. Twelve pages of a site at three widths took 7 to 12 seconds on my laptop. Websites change, so your numbers will differ a little.
 
 ## How this is measured
 
