@@ -1,4 +1,22 @@
-# How the numbers are measured
+# How well it works
+
+I broke 55 real websites in random places, at three widths and 1,220 times in all, and counted what layoutsnag found. None of these sites had been used while writing the checks.
+
+| Planted mistake | Found |
+| --- | --- |
+| Text past the edge of the screen | 112 of 119 (94 %) |
+| Word broken in the middle | 145 of 153 (95 %) |
+| Text cut off | 145 of 155 (94 %) |
+| Text outside its box | 147 of 153 (96 %) |
+| Texts on top of each other | 149 of 154 (97 %) |
+| Button or link is covered | 138 of 142 (97 %) |
+| Button or link off the screen | 113 of 125 (90 %) |
+| Picture is distorted | 99 of 104 (95 %) |
+| Picture is missing | 108 of 115 (94 %) |
+
+The same pages as they are gave 18 findings, which I looked at one by one: 17 are real mistakes and one was a false alarm (a moving ticker). The check itself takes about 90 ms per page and width; the rest is loading. Twelve pages of a site at three widths took 7 to 12 seconds on my laptop. Websites change, so your numbers will differ a little.
+
+## How this is measured
 
 ```bash
 npm run bench                                    # the sites used while writing the checks
