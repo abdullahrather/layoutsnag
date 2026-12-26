@@ -13,6 +13,11 @@ Finds broken layouts on any website with one command. It opens a page at phone, 
 > [!NOTE]
 > layoutsnag is new and not on npm yet. Until it is, run it from this repository, as shown [below](#run-it-from-the-repository).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/report-dark.png">
+  <img src="assets/report-light.png" alt="The report for the German version of a made-up bicycle shop: a long word sticks out of its card, the word on a button is broken in the middle, and a sentence is cut off">
+</picture>
+
 ```
 $ layoutsnag en.wikipedia.org/wiki/Electric_car
 
@@ -25,7 +30,7 @@ https://en.wikipedia.org/wiki/Electric_car  Electric car - Wikipedia
 2 problems on 1 page. Report: file:///…/layoutsnag-report/index.html
 ```
 
-That is a real result from December 2026.
+The terminal output is a real result from December 2026; the shop in the picture is made up.
 
 ## What it finds
 
