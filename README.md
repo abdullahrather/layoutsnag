@@ -104,6 +104,21 @@ What you would type every time can stand in `layoutsnag.json`, in the folder whe
 
 A problem is left out if everything in an exception fits; `*` stands for any text. Copy `kind`, `where` and `text` from `results.json`. The output says how many were left out, and which exceptions fit nothing any more.
 
+## In your Playwright tests
+
+If you have tests with Playwright already, they can look at the layout wherever they are: signed in, in the middle of an order, with a dialog open.
+
+```ts
+import { findLayoutProblems } from 'layoutsnag';
+
+test('the basket', async ({ page }) => {
+  await page.goto('/basket');
+  expect(await findLayoutProblems(page)).toEqual([]);
+});
+```
+
+It checks the page as it is at that moment, at the size it has. Exceptions go into the second argument: `{ ignore: [{ where: 'span.badge' }] }`.
+
 ## In pull requests
 
 The action checks the preview of a pull request and compares it with the site as it is now, so it fails only for problems that are new. The report with the pictures is kept with the run.

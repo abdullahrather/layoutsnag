@@ -21,6 +21,12 @@
   "license": "MIT",
   "author": "Abdullah Rather (https://abdullahrather.com)",
   "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
   "bin": {
     "layoutsnag": "dist/cli.js"
   },
