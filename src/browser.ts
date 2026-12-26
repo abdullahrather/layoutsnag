@@ -188,6 +188,7 @@ export async function findInMenus(page: Page, url: string, width: number): Promi
     const click = async () => {
       const opener = (await page.evaluateHandle((index) => (window as unknown as { layoutsnagOpeners: Element[] }).layoutsnagOpeners[index]!, index)).asElement();
       await opener?.evaluate((element) => {
+        (window as unknown as { layoutsnagLate?: AbortController }).layoutsnagLate?.abort();
         element.removeAttribute('data-layoutsnag-clicked');
         element.addEventListener('click', () => element.setAttribute('data-layoutsnag-clicked', ''), { once: true, capture: true });
       });
@@ -196,7 +197,16 @@ export async function findInMenus(page: Page, url: string, width: number): Promi
       await opener?.click({ timeout: 1500 }).catch(() =>
         opener.evaluate(async (element) => {
           await new Promise((resolve) => setTimeout(resolve, 200));
-          if (!element.hasAttribute('data-layoutsnag-clicked')) (element as HTMLElement).click();
+          if (element.hasAttribute('data-layoutsnag-clicked')) return;
+          // The visitor's click may still be on its way. It would close again what this one opens.
+          const late = ((window as unknown as { layoutsnagLate?: AbortController }).layoutsnagLate = new AbortController());
+          const ignore = (event: Event) => {
+            if (!event.isTrusted) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          };
+          for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) window.addEventListener(type, ignore, { capture: true, signal: late.signal });
+          (element as HTMLElement).click();
         }),
       );
       await page.evaluate(waitUntilStill);
