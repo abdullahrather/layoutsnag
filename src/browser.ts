@@ -19,6 +19,8 @@ export interface PageResult {
   language?: string;
   title: string;
   findings: Finding[];
+  /** How many more it has that an earlier page has too, and that are only told there. */
+  repeated: number;
   /** Why the page couldn't be checked, at the widths where it couldn't. */
   errors: { widths: number[]; message: string }[];
 }
@@ -65,7 +67,7 @@ export async function findLanguage(browser: Browser, url: string, language: stri
 /** Checks a page at all widths at the same time. What shows up at several of them is one finding. */
 export async function checkPage(browser: Browser, url: string, widths: number[], language?: string): Promise<PageResult> {
   const visits = await Promise.all(widths.map((width) => visit(browser, url, width, language)));
-  const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], errors: [] };
+  const result: PageResult = { url, language, title: visits.find((v) => v.title)?.title ?? '', findings: [], repeated: 0, errors: [] };
   for (const { width, error, findings } of visits) {
     if (error) {
       const known = result.errors.find((e) => e.message === error);

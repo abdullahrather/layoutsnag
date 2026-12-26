@@ -97,7 +97,10 @@ test('checks the pages of a sitemap below the address, and tells the same proble
   assert.match(text, /lists 3 pages\./);
   assert.match(text, /shop\/a\?x=1&y=2 {2}A\n {2}1 problem that an earlier page has too\./);
   assert.match(text, /1 problem on 3 pages\./);
-  assert.match(await readFile(join(out, 'site', 'index.html'), 'utf8'), /Also on 1 other page</);
+  const report = await readFile(join(out, 'site', 'index.html'), 'utf8');
+  assert.match(report, /Also on 1 other page</);
+  assert.match(report, />1 problem that an earlier page has too\.</);
+  assert.equal(report.match(/>Nothing found\.</g)?.length, 1); // only /shop/b is clean
 });
 
 test('takes pages from the whole sitemap when there are too many', async () => {

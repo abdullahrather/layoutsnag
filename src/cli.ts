@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, styleText } from 'node:util';
 import { checkPage, findLanguage, openBrowser, sameProblem, type PageResult } from './browser.ts';
-import { atWidths, count, htmlReport, kindNames } from './report.ts';
+import { atWidths, count, htmlReport, kindNames, repeatedText } from './report.ts';
 import { pagesOfSite } from './sitemap.ts';
 
 const help = `Finds broken layouts on any website.
@@ -51,23 +51,23 @@ function toLimit(text: string): number {
   return limit;
 }
 
-/** Takes out what an earlier page has too, and notes it there. Gives back how much that was. */
-function joinWithEarlier(result: PageResult, earlier: PageResult[]): number {
+/** Takes out what an earlier page has too, and notes it there. */
+function joinWithEarlier(result: PageResult, earlier: PageResult[]) {
   const before = result.findings.length;
   result.findings = result.findings.filter((finding) => {
     const known = earlier.flatMap((r) => r.findings).find((f) => sameProblem(f, finding));
     known?.alsoOn.push(result.url);
     return !known;
   });
-  return before - result.findings.length;
+  result.repeated = before - result.findings.length;
 }
 
-function print(result: PageResult, repeated: number) {
+function print(result: PageResult) {
   const language = result.language ? ` (${result.language})` : '';
   console.log(`\n${styleText('bold', result.url)}${language}${result.title ? styleText('dim', `  ${result.title}`) : ''}`);
   for (const { widths, message } of result.errors) console.log(styleText('red', `  Not checked at ${atWidths(widths)}: ${message}`));
-  if (repeated) console.log(styleText('dim', `  ${count(repeated, 'problem')} that an earlier page has too.`));
-  if (!result.findings.length && !result.errors.length && !repeated) console.log(styleText('green', '  Nothing found.'));
+  if (result.repeated) console.log(styleText('dim', `  ${repeatedText(result.repeated)}`));
+  if (!result.findings.length && !result.errors.length && !result.repeated) console.log(styleText('green', '  Nothing found.'));
   for (const f of result.findings) {
     console.log(`  ${styleText('red', kindNames[f.kind])} ${styleText('dim', `at ${atWidths(f.widths)}`)}`);
     console.log(`    ${f.detail}${f.text ? ` ${styleText('italic', f.text)}` : ''}`);
@@ -122,7 +122,7 @@ async function main(): Promise<number> {
     const check = async ({ url, language }: (typeof jobs)[number]): Promise<PageResult | undefined> => {
       if (language) {
         const version = await findLanguage(browser, url, language);
-        if (version.error) return { url, language, title: '', findings: [], errors: [{ widths, message: version.error }] };
+        if (version.error) return { url, language, title: '', findings: [], repeated: 0, errors: [{ widths, message: version.error }] };
         url = version.url;
       }
       // In a sitemap, several pages can lead to the same page in another language.
@@ -139,7 +139,8 @@ async function main(): Promise<number> {
       }
       const result = await running[i];
       if (!result) continue;
-      print(result, joinWithEarlier(result, results));
+      joinWithEarlier(result, results);
+      print(result);
       results.push(result);
     }
   } finally {
