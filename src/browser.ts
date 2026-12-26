@@ -113,7 +113,7 @@ async function visit(browser: Browser, url: string, width: number, language?: st
     title = await page.title();
     if (robotCheck.test(title)) throw new Error(`The site showed a check for robots instead of the page (“${title}”).`);
     for (const [index, { box, ...problem }] of (await page.evaluate(findProblems)).entries()) {
-      if (problem.kind !== 'sideways-scroll' && !(await isPainted(page, index, box))) continue;
+      if (isAboutText(problem.kind) && !(await isPainted(page, index, box))) continue;
       findings.push({ ...problem, widths: [width], picture: await photograph(page, box), alsoOn: [] });
     }
   } catch (e) {
@@ -152,6 +152,8 @@ export async function open(page: Page, url: string) {
 
 type Box = { x: number; y: number; width: number; height: number };
 
+export const isAboutText = (kind: Kind) => /text|word/.test(kind);
+
 /**
  * Whether the texts of a problem can be seen at all. There are too many ways to hide a text to know them all, so this
  * takes the colour out of it and looks whether the picture changes.
@@ -165,32 +167,94 @@ export async function isPainted(page: Page, index: number, box: Box): Promise<bo
   }, box);
   if (clip.width < 1 || clip.height < 1) return false;
   const count = await page.evaluate((index) => (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index]!.length, index);
-  for (let i = 0; i < count; i++) {
-    try {
-      const shown = await page.screenshot({ clip, timeout: 10_000 });
-      await page.evaluate(([index, i]) => {
-        const element = (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index!]![i!]!;
-        const style = document.createElement('style');
-        style.id = 'layoutsnag-ink';
-        style.textContent = '[data-layoutsnag-ink], [data-layoutsnag-ink] * { transition: none !important; color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; background-clip: border-box !important }';
-        const home = element.getRootNode();
-        (home instanceof ShadowRoot ? home : document.head).append(style);
-        element.setAttribute('data-layoutsnag-ink', '');
-      }, [index, i]);
-      const without = await page.screenshot({ clip, timeout: 10_000 });
-      if (shown.equals(without)) return false;
-    } catch {
-      return true; // Better a problem too many than one kept quiet.
-    } finally {
-      await page.evaluate(([index, i]) => {
-        const element = (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index!]![i!]!;
-        element.removeAttribute('data-layoutsnag-ink');
-        const home = element.getRootNode();
-        (home instanceof ShadowRoot ? home : document).querySelector('#layoutsnag-ink')?.remove();
-      }, [index, i]);
+  const take = () => page.screenshot({ clip, timeout: 10_000 });
+  try {
+    // A number that counts up or a video behind the text would look like a change of ink. Wait until the place is still.
+    let shown = await take();
+    let still = false;
+    for (let i = 0; i < 4 && !still; i++) {
+      await page.waitForTimeout(i ? 500 : 50);
+      const next = await take();
+      still = next.equals(shown);
+      shown = next;
     }
+    if (!still && count > 1) return false;
+    const without: Buffer[] = [];
+    for (let i = 0; i < count; i++) {
+      try {
+        await setInk(page, index, i, false);
+        without.push(await take());
+      } finally {
+        await setInk(page, index, i, true);
+      }
+    }
+    if (without.some((picture) => picture.equals(shown))) return false;
+    return count < 2 || (await inksMeet(page, shown, without));
+  } catch {
+    return true; // Better a problem too many than one kept quiet.
   }
-  return true;
+}
+
+/** Takes the colour out of the text of an element, or gives it back. */
+const setInk = (page: Page, index: number, i: number, ink: boolean) =>
+  page.evaluate(
+    ([index, i, ink]) => {
+      const element = (window as unknown as { layoutsnag: Element[][] }).layoutsnag[index]![i]!;
+      const home = element.getRootNode();
+      const place = home instanceof ShadowRoot ? home : document;
+      if (ink) {
+        element.removeAttribute('data-layoutsnag-ink');
+        place.querySelector('#layoutsnag-ink')?.remove();
+        return;
+      }
+      const style = document.createElement('style');
+      style.id = 'layoutsnag-ink';
+      style.textContent =
+        '[data-layoutsnag-ink], [data-layoutsnag-ink] * { transition: none !important; color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; text-decoration-color: transparent !important; background-clip: border-box !important }';
+      (home instanceof ShadowRoot ? home : document.head).append(style);
+      element.setAttribute('data-layoutsnag-ink', '');
+    },
+    [index, i, ink] as const,
+  );
+
+/** Whether the letters of two texts really meet. Their boxes also hold the empty space above and below the letters. */
+async function inksMeet(page: Page, shown: Buffer, without: Buffer[]): Promise<boolean> {
+  const lab = await page.context().newPage();
+  try {
+    return await lab.evaluate(async (pictures) => {
+      const [shown, ...others] = await Promise.all(
+        pictures.map(async (picture) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${picture}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext('2d')!;
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height);
+        }),
+      );
+      const { width, height, data } = shown!;
+      const [a, b] = others.map((other) => {
+        const box = { left: width, right: 0, top: height, bottom: 0 };
+        for (let i = 0; i < data.length; i += 4) {
+          const change = Math.abs(data[i]! - other.data[i]!) + Math.abs(data[i + 1]! - other.data[i + 1]!) + Math.abs(data[i + 2]! - other.data[i + 2]!);
+          if (change < 60) continue;
+          const x = (i / 4) % width;
+          const y = Math.floor(i / 4 / width);
+          box.left = Math.min(box.left, x);
+          box.right = Math.max(box.right, x + 1);
+          box.top = Math.min(box.top, y);
+          box.bottom = Math.max(box.bottom, y + 1);
+        }
+        return box;
+      });
+      return Math.min(a!.right, b!.right) - Math.max(a!.left, b!.left) >= 3 && Math.min(a!.bottom, b!.bottom) - Math.max(a!.top, b!.top) >= 3;
+    }, [shown, ...without].map((picture) => picture.toString('base64')));
+  } finally {
+    await lab.close();
+  }
 }
 
 /** The problem with a frame around it, and enough of the page to recognise the place. */

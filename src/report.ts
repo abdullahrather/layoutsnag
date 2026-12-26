@@ -7,6 +7,10 @@ export const kindNames: Record<Kind, string> = {
   'cut-off-text': 'Text cut off',
   'text-outside-box': 'Text outside its box',
   'overlapping-text': 'Texts on top of each other',
+  'covered-control': 'Button or link is covered',
+  'control-off-screen': 'Button or link is off the screen',
+  'distorted-picture': 'Picture is distorted',
+  'missing-picture': 'Picture is missing',
 };
 
 export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;

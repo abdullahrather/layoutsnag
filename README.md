@@ -43,6 +43,10 @@ The terminal output is a real result from December 2026; the shop in the picture
 | Text cut off | The end of a label is hidden, without "…" |
 | Text outside its box | A long German word sticks out of its card |
 | Texts on top of each other | A badge covers the title |
+| Button or link is covered | Something invisible lies over "Buy", so clicks don't reach it |
+| Button or link off the screen | The menu button is past the edge, where nobody can scroll to |
+| Picture is distorted | A logo is squeezed to fit its place |
+| Picture is missing | The file is gone, or isn't a picture |
 
 It leaves alone what is done on purpose: ellipses, sliders, boxes that scroll, hyphenated words, and text for screen readers only.
 
@@ -95,17 +99,21 @@ You need Node.js 22 or newer, and Chrome or Edge. Without either, `npx playwrigh
 
 ## How well it works
 
-I broke 53 real websites in random places, at three widths and 1,505 times in all, and counted what layoutsnag found. None of these sites had been used while writing the checks.
+I broke 55 real websites in random places, at three widths and 1,220 times in all, and counted what layoutsnag found. None of these sites had been used while writing the checks.
 
 | Planted mistake | Found |
 | --- | --- |
-| Text past the edge of the screen | 265 of 272 (97 %) |
-| Word broken in the middle | 298 of 309 (96 %) |
-| Text cut off | 294 of 304 (97 %) |
-| Text outside its box | 310 of 313 (99 %) |
-| Texts on top of each other | 302 of 307 (98 %) |
+| Text past the edge of the screen | 112 of 119 (94 %) |
+| Word broken in the middle | 145 of 153 (95 %) |
+| Text cut off | 145 of 155 (94 %) |
+| Text outside its box | 147 of 153 (96 %) |
+| Texts on top of each other | 149 of 154 (97 %) |
+| Button or link is covered | 138 of 142 (97 %) |
+| Button or link off the screen | 113 of 125 (90 %) |
+| Picture is distorted | 99 of 104 (95 %) |
+| Picture is missing | 108 of 115 (94 %) |
 
-The same pages as they are gave 14 findings, which I looked at one by one: 12 are real mistakes, one was a false alarm (an animation caught while it was redrawing), and one I couldn't look at again, because the site turned me away. The check itself takes about 50 ms per page and width; the rest is loading.
+The same pages as they are gave 18 findings, which I looked at one by one: 17 are real mistakes and one was a false alarm (a moving ticker). The check itself takes about 90 ms per page and width; the rest is loading.
 
 [How this is measured](./bench/README.md), so you can repeat it. Websites change, so your numbers will differ a little.
 
@@ -113,8 +121,8 @@ The same pages as they are gave 14 findings, which I looked at one by one: 12 ar
 
 - It checks a page as it is right after loading: no menus opened, nobody signed in.
 - Some sites show a check for robots instead of the page. layoutsnag says so where it recognises it; the page's title in the output shows what was really checked.
-- It found [98 % of the mistakes planted in real websites](#how-well-it-works). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
-- Words are checked in Latin script only.
+- It found [95 % of the mistakes planted in real websites](#how-well-it-works). So it can miss problems, and it can take something for a mistake that is on purpose. If it does, please [open an issue](https://github.com/abdullahrather/layoutsnag/issues) with the address and the width.
+- Broken words are found in Latin, Cyrillic, Greek, Hebrew and Arabic script, not in scripts that may break anywhere, such as Chinese, or that write words without spaces, such as Thai.
 
 ## Development
 
