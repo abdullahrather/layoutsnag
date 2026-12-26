@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -71,9 +71,10 @@ after(async () => {
 });
 
 const run = (...args: string[]) => runIn('.', ...args);
-const runIn = (cwd: string, ...args: string[]) =>
+const runIn = (cwd: string, ...args: string[]) => runWith({}, cwd, ...args);
+const runWith = (env: Record<string, string>, cwd: string, ...args: string[]) =>
   new Promise<{ code: number; text: string }>((resolve) => {
-    execFile(process.execPath, [resolvePath('src/cli.ts'), ...(process.env.BROWSER ? ['--browser', process.env.BROWSER] : []), ...args], { cwd, env: { ...process.env, NO_COLOR: '1' } }, (error, stdout, stderr) =>
+    execFile(process.execPath, [resolvePath('src/cli.ts'), ...(process.env.BROWSER ? ['--browser', process.env.BROWSER] : []), ...args], { cwd, env: { ...process.env, NO_COLOR: '1', ...env } }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr }),
     );
   });
@@ -84,6 +85,19 @@ describe('the command', { concurrency: 3 }, () => {
     const { code, text } = await run(`${base}/good`, '--out', join(out, 'good'));
     assert.equal(code, 0, text);
     assert.match(text, /Nothing found\./);
+  });
+
+  test('links to the report the way Windows knows it when it runs in Ubuntu there', { skip: process.platform === 'win32' }, async () => {
+    const tools = join(out, 'tools');
+    await mkdir(tools);
+    await writeFile(join(tools, 'wslpath'), String.raw`#!/bin/sh
+printf '%s\n' '\\wsl.localhost\Ubuntu\home\ada\my report\index.html'
+`, { mode: 0o755 });
+    const env = { WSL_DISTRO_NAME: 'Ubuntu', PATH: `${tools}:${process.env.PATH}` };
+    const { text } = await runWith(env, '.', `${base}/good`, '--widths', '800', '--out', join(out, 'wsl'));
+    assert.match(text, /Report: file:\/\/wsl\.localhost\/Ubuntu\/home\/ada\/my%20report\/index\.html/);
+    const without = await runWith({ WSL_DISTRO_NAME: '' }, '.', `${base}/good`, '--widths', '800', '--out', join(out, 'no-wsl'));
+    assert.match(without.text, /Report: file:\/\/\/.*\/no-wsl\/index\.html/);
   });
 
   test('says in the report which text size was used', { skip: process.env.BROWSER === 'webkit' }, async () => {

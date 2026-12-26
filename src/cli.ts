@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
@@ -125,6 +126,19 @@ const options = {
 } as const;
 const defaults = { limit: '25', widths: '360,768,1280', 'text-size': '100', browser: 'chromium', out: 'layoutsnag-report' };
 
+/** In Ubuntu on Windows, the browser is outside and only knows the files by their Windows address. */
+function linkTo(file: string): string {
+  if (process.env.WSL_DISTRO_NAME) {
+    try {
+      const path = execFileSync('wslpath', ['-w', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      return pathToFileURL(path, { windows: true }).href;
+    } catch {
+      // Then the usual address has to do.
+    }
+  }
+  return pathToFileURL(file).href;
+}
+
 async function main(): Promise<number> {
   let input;
   try {
@@ -222,7 +236,7 @@ async function main(): Promise<number> {
   await writeFile(file, htmlReport(results, setUp));
   await writeFile(join(values.out, 'results.json'), jsonReport(results, setUp));
   const total = results.reduce((sum, r) => sum + r.findings.length, 0);
-  console.log(`\n${count(total, compare ? 'new problem' : 'problem')} on ${count(results.length, 'page')}. Report: ${pathToFileURL(file).href}`);
+  console.log(`\n${count(total, compare ? 'new problem' : 'problem')} on ${count(results.length, 'page')}. Report: ${linkTo(file)}`);
   if (results.some((r) => r.errors.length)) return 2;
   // Who asks for certain pages only doesn't expect to meet every exception.
   for (const exception of input.positionals.length ? [] : settings.ignore) if (!used.has(exception)) console.log(styleText('dim', `Nothing fits this exception in ${settingsFile}: ${JSON.stringify(exception)}`));
