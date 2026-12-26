@@ -61,9 +61,6 @@ jobs:
 
   action:
     name: The action on a page (${{ matrix.node || 'the Node of the runner' }})
-    permissions:
-      contents: read
-      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -89,9 +86,8 @@ jobs:
         uses: ./
         with:
           urls: localhost:8002
-          compare: localhost:8002
+          compare: localhost:8001
           report-name: new-problem-${{ matrix.node }}
-          comment: true
       - name: Takes the pages and exceptions of the repository
         run: echo '{"pages":["localhost:8002"],"text-size":120,"ignore":[{"text":"Accepted"}]}' > layoutsnag.json
       - uses: ./

@@ -135,7 +135,7 @@ runs:
         # One comment for all pushes: it is written once and then kept up to date.
         old=$(MARK="$mark" gh api "$COMMENTS" --paginate --jq '.[] | select(.user.type == "Bot" and (.body | startswith(env.MARK))) | .id' | head -n 1) || true
         if [ -z "$body" ] && [ -z "$old" ]; then exit 0; fi
-        body="$mark"$'\n'"${body:-**layoutsnag** found nothing any more. [See the report]($REPORT)}"
+        body="$mark"$'\n'"${body:-**layoutsnag** finds no problems any more. [See the report]($REPORT)}"
         if [ -n "$old" ]; then
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$old" -f body="$body" --silent
         else
