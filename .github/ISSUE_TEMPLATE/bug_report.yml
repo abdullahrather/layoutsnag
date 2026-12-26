@@ -1,0 +1,25 @@
+name: Something else is broken
+description: It crashes, hangs, or the report or the action doesn't work.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command and what it printed
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: layoutsnag 0.1.1, Node 24, Windows 11, Chrome 145
+    validations:
+      required: true
