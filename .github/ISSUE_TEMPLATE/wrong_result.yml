@@ -1,0 +1,37 @@
+name: Wrong result
+description: layoutsnag missed something broken, or complains about something that is fine.
+labels: [bug]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong
+      options:
+        - It complains about something that is fine
+        - It missed something that is broken
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Address of the page
+      description: If it isn't public, leave this empty and paste some HTML below.
+  - type: input
+    id: width
+    attributes:
+      label: Screen width
+      placeholder: 360 px
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What it said, or what it should have said. A picture or a few lines of HTML help a lot.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown by `npm view layoutsnag version`, or in your package.json.
