@@ -256,10 +256,16 @@ export function findProblems(): Problem[] {
 
   // A page that can't be scrolled sideways loses whatever is past the edge of the screen.
   const pageCuts = [root, document.body].some((e) => cuts(css(e).overflowX));
+  const isFixed = (element: Element) => upwards(element).some((e) => css(e).position === 'fixed');
+  /** How much of a place nobody can get into view. Other pages can be scrolled to it, but only towards the end of the line, and what is fixed never moves. */
+  const lostAtEdge = (element: Element, rect: Edges) => {
+    if (pageCuts || isFixed(element)) return Math.max(rect.right - screenWidth, -rect.left);
+    return toLeft ? rect.right - screenWidth : -rect.left;
+  };
   const findTextPastScreen = ({ node, element, rects }: Piece) => {
-    if (!pageCuts || !/[\p{L}\p{N}]/u.test(node.data) || upwards(element).some((e) => reported.has(e)) || boxesAround(element).some((e) => css(e).overflowX !== 'visible')) return;
+    if (!/[\p{L}\p{N}]/u.test(node.data) || upwards(element).some((e) => reported.has(e)) || boxesAround(element).some((e) => css(e).overflowX !== 'visible')) return;
     for (const rect of rects) {
-      const hidden = Math.max(rect.right - screenWidth, -rect.left);
+      const hidden = lostAtEdge(element, rect);
       const visible = Math.min(rect.right, screenWidth) - Math.max(rect.left, 0);
       if (hidden < 4 || visible < 8) continue;
       if (isInRow(upwards(element).filter((e) => e !== document.body && e !== root), rect, { left: 0, right: screenWidth })) return;
@@ -343,8 +349,8 @@ export function findProblems(): Problem[] {
       if (!rect || rect.right <= 0 || rect.bottom + scrollY <= 0) continue;
       const name = short((element as HTMLElement).innerText || element.getAttribute('aria-label') || (element as HTMLInputElement).placeholder || '', 60);
 
-      const outside = Math.max(rect.right - screenWidth, -rect.left);
-      if (pageCuts && outside > rect.width * 0.25 && outside > 6 && rect.left < screenWidth) {
+      const outside = lostAtEdge(element, rect);
+      if (outside > rect.width * 0.25 && outside > 6 && rect.left < screenWidth) {
         const inBox = boxesAround(element).some((e) => css(e).overflowX !== 'visible');
         const known = upwards(element).some((e) => reported.has(e)) || [...reported].some((e) => element.contains(e));
         if (!inBox && !known && !isInRow(upwards(element).filter((e) => e !== document.body && e !== root), rect, { left: 0, right: screenWidth })) {
@@ -381,9 +387,9 @@ export function findProblems(): Problem[] {
         // A larger button in front starts what is behind it, such as a map or a video.
         const button = e.closest('button, [role=button]')?.getBoundingClientRect();
         if (button && button.width > rect.width && button.height > rect.height) return false;
-        // A strip that fades the list out usually says "show more".
+        // A strip that fades the last row of a list out usually says "show more". One that hides whole buttons is no such strip.
         const { backgroundImage } = css(e);
-        if (/gradient/.test(backgroundImage) && /, 0\)|transparent/.test(backgroundImage) && size.width > rect.width) return false;
+        if (/gradient/.test(backgroundImage) && /, 0\)|transparent/.test(backgroundImage) && size.width > rect.width && size.height < rect.height) return false;
         const label = e.closest('label');
         if (label && (label.control === element || label.contains(element))) return false;
         // A card often has a second link to the same page, which is the one to click.

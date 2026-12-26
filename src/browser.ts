@@ -193,8 +193,9 @@ export async function findInMenus(page: Page, url: string, width: number): Promi
       });
       // Under a cookie banner, a visitor would have to close that first. A click by script gets through. On a slow
       // computer, a click can have arrived although it wasn't confirmed in time, and a second one would close the menu.
-      await opener?.click({ timeout: 700 }).catch(() =>
-        opener.evaluate((element) => {
+      await opener?.click({ timeout: 1500 }).catch(() =>
+        opener.evaluate(async (element) => {
+          await new Promise((resolve) => setTimeout(resolve, 200));
           if (!element.hasAttribute('data-layoutsnag-clicked')) (element as HTMLElement).click();
         }),
       );
